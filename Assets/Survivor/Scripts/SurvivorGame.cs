@@ -1,0 +1,1540 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using UnityEngine;
+using UnityEngine.Rendering;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
+
+namespace Survivor
+{
+    /// <summary>
+    /// 던전 서바이버: 탑다운 3D 생존 슈터.
+    /// 씬에 아무것도 놓지 않아도 Play를 누르면 이 스크립트가 게임 전체(맵, 캐릭터, UI)를 코드로 만들어요.
+    /// 캐릭터와 몬스터 모델은 Assets/Resources/Models 안의 FBX(블렌더 스크립트로 만든 것)를 쓰고,
+    /// 파일이 없으면 기본 도형으로 대신 그려요.
+    /// </summary>
+    public class SurvivorGame : MonoBehaviour
+    {
+        // ===================== 밸런스 =====================
+        const float WinTime = 600f;           // 10분 버티면 승리
+        const float ArenaHalf = 38f;          // 맵 크기 (가운데에서 끝까지)
+        const float BaseMoveSpeed = 5.5f;
+        const float BaseMaxHp = 100f;
+        const float BaseMagnet = 2.5f;
+        const int MaxEnemies = 220;
+        const float BossEvery = 120f;         // 2분마다 보스
+        const float ModelYaw = 0f;            // 블렌더 모델이 뒤를 보고 있으면 180으로 바꾸세요
+
+        // ===================== 데이터 =====================
+        class Enemy
+        {
+            public Transform tr, model;
+            public int kind;
+            public float hp, maxHp, speed, dmg, radius, xp;
+            public float contactTimer, bladeTimer, punch, hop;
+            public bool boss;
+        }
+
+        class Bullet { public Transform tr; public Vector3 dir; public float life, dmg, speed; public int pierce; public HashSet<Enemy> hit = new HashSet<Enemy>(); }
+        class Pickup { public Transform tr; public float value; public bool coin; public bool pulled; }
+        class Floater { public TextMesh tm; public float life, maxLife; public Vector3 vel; public Color col; }
+        class Fx { public Transform tr; public float life, maxLife; public Vector3 from, to; }
+        class Fireball { public Transform tr; public Vector3 start, target; public float t, dmg, radius; }
+
+        class UIButton
+        {
+            public Transform t;
+            public Vector2 size;
+            public Action click;
+            public SpriteRenderer bg;
+            public TextMesh label;
+        }
+
+        // 적 종류: 슬라임, 박쥐, 고블린, 해골, 해골 왕(보스)
+        static readonly string[] EnemyModel = { "Slime", "Bat", "Goblin", "Skeleton", "SkeletonKing" };
+        static readonly float[] EnemyHp = { 14, 9, 28, 55, 2200 };
+        static readonly float[] EnemySpeed = { 2.2f, 4.3f, 3.0f, 2.3f, 2.7f };
+        static readonly float[] EnemyDmg = { 6, 5, 9, 14, 25 };
+        static readonly float[] EnemyXp = { 1, 1, 2, 3, 40 };
+        static readonly float[] EnemyRadius = { 0.55f, 0.45f, 0.5f, 0.5f, 1.4f };
+
+        // 전투 중 레벨업 스킬
+        // 0 마법 화살, 1 회전 칼날, 2 화염구, 3 번개, 4 공격력, 5 쿨타임, 6 이동 속도, 7 최대 체력, 8 자석
+        static readonly string[] SkillName = { "마법 화살", "회전 칼날", "화염구", "번개", "힘의 반지", "시간의 모래", "바람의 장화", "생명의 심장", "자석 목걸이" };
+        static readonly string[] SkillDesc =
+        {
+            "가장 가까운 적에게 화살을 쏴요",
+            "주변을 도는 칼날이 적을 베어요",
+            "적에게 날아가 폭발해요",
+            "하늘에서 번개가 떨어져요",
+            "모든 공격 데미지 +15%",
+            "모든 스킬 쿨타임 -8%",
+            "이동 속도 +10%",
+            "최대 체력 +20, 체력 회복",
+            "경험치 끌어당기는 범위 +30%",
+        };
+        static readonly Color[] SkillColor =
+        {
+            Hex("#73eff7"), Hex("#c0cbdc"), Hex("#ef7d57"), Hex("#ffcd75"),
+            Hex("#e43b44"), Hex("#b55088"), Hex("#38b764"), Hex("#ff6b8b"), Hex("#41a6f6"),
+        };
+        const int SkillMax = 5;
+
+        // 영구 스킬트리 (골드로 강화, 게임이 끝나도 남아요)
+        static readonly string[] TreeName =
+        {
+            "날카로운 칼날", "빠른 손", "치명 일격",
+            "튼튼한 몸", "강철 피부", "재생",
+            "바람 걸음", "자석", "황금 손", "불사조",
+        };
+        static readonly string[] TreeDesc =
+        {
+            "공격력 +10%", "쿨타임 -6%", "치명타 +5% (2배 피해)",
+            "최대 체력 +10%", "받는 피해 -5%", "초당 체력 0.3 회복",
+            "이동 속도 +5%", "자석 범위 +15%", "골드 획득 +15%", "쓰러지면 한 번 부활",
+        };
+        static readonly int[] TreeMax = { 5, 5, 5, 5, 5, 5, 5, 5, 5, 1 };
+        static readonly int[] TreeBaseCost = { 40, 60, 90, 40, 60, 90, 40, 60, 90, 1500 };
+        static readonly int[] TreeCol = { 0, 0, 0, 1, 1, 1, 2, 2, 2, 2 };   // 공격 / 방어 / 유틸
+        static readonly int[] TreeRow = { 0, 1, 2, 0, 1, 2, 0, 1, 2, 3 };
+        static readonly string[] TreeColName = { "공격", "방어", "유틸" };
+        static readonly Color[] TreeColColor = { Hex("#e43b44"), Hex("#41a6f6"), Hex("#38b764") };
+
+        enum State { Title, Tree, Playing, LevelUp, Paused, GameOver }
+        State state = State.Title;
+
+        // ===================== 상태 =====================
+        Camera cam;
+        Transform uiRoot, topAnchor, bottomAnchor;
+        float uiH = 8f, uiW = 4.6f;
+        Font font;
+        Material spriteMat;
+        readonly Dictionary<Color, Material> mats = new Dictionary<Color, Material>();
+        Shader litShader;
+
+        Transform player, playerModel;
+        float hp, maxHp, moveSpeed, magnet, dmgMul, cdMul, critChance, dmgTaken, regen;
+        int level, kills;
+        float xp, xpNeed, runTime, runGold, hurtFlash, invuln;
+        bool reviveLeft;
+        readonly int[] skillLv = new int[SkillName.Length];
+        float arrowTimer, fireTimer, boltTimer, bladeAngle;
+        readonly List<Transform> blades = new List<Transform>();
+        float spawnTimer, nextBoss;
+        bool won;
+
+        readonly List<Enemy> enemies = new List<Enemy>();
+        readonly List<Bullet> bullets = new List<Bullet>();
+        readonly List<Pickup> pickups = new List<Pickup>();
+        readonly List<Floater> floaters = new List<Floater>();
+        readonly List<Fx> fxs = new List<Fx>();
+        readonly List<Fireball> fireballs = new List<Fireball>();
+        readonly Dictionary<string, GameObject> modelCache = new Dictionary<string, GameObject>();
+
+        // 영구 데이터
+        int bankGold;
+        float bestTime;
+        readonly int[] treeLv = new int[10];
+
+        // 입력
+        bool joyActive;
+        Vector2 joyOrigin, joyNow;
+        UIButton pressedButton;
+
+        // UI
+        readonly List<UIButton> buttons = new List<UIButton>();
+        GameObject titleScreen, treeScreen, hud, levelScreen, pauseScreen, overScreen, joyRoot;
+        TextMesh titleBest, titleGold, treeGold, treeInfo;
+        readonly UIButton[] treeBtn = new UIButton[10];
+        SpriteRenderer xpFill, hpFill;
+        TextMesh timerText, killText, goldText, levelText;
+        readonly UIButton[] cardBtn = new UIButton[3];
+        readonly TextMesh[] cardTitle = new TextMesh[3], cardDesc = new TextMesh[3], cardLv = new TextMesh[3];
+        readonly SpriteRenderer[] cardIcon = new SpriteRenderer[3];
+        readonly int[] cardSkill = new int[3];
+        TextMesh overTitle, overStats;
+        UIButton reviveBtn;
+        SpriteRenderer joyBase, joyKnob, hurtVignette;
+
+        // 소리 (코드로 만든 효과음)
+        AudioSource audioSrc;
+        AudioClip sndShoot, sndHit, sndPickup, sndLevel, sndHurt, sndBoom, sndCoin;
+        float hitSoundCd;
+
+        static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+        // ===================== 자동 시작 =====================
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Boot()
+        {
+            if (FindAnyObjectByType<SurvivorGame>() == null)
+                new GameObject("SurvivorGame").AddComponent<SurvivorGame>();
+        }
+
+        void Start()
+        {
+            Application.targetFrameRate = 60;
+            Screen.sleepTimeout = SleepTimeout.NeverSleep;
+            try { font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); } catch { }
+            if (font == null) { try { font = Resources.GetBuiltinResource<Font>("Arial.ttf"); } catch { } }
+
+            litShader = Shader.Find("Universal Render Pipeline/Lit");
+            if (litShader == null) litShader = Shader.Find("Standard");
+            var ss = Shader.Find("Universal Render Pipeline/2D/Sprite-Unlit-Default");
+            if (ss == null) ss = Shader.Find("Sprites/Default");
+            if (ss != null) spriteMat = new Material(ss);
+
+            LoadMeta();
+            SetupCamera();
+            BuildWorld();
+            BuildSounds();
+            BuildUI();
+            ShowTitle();
+        }
+
+        // ===================== 화면, 맵 만들기 =====================
+        void SetupCamera()
+        {
+            cam = Camera.main;
+            if (cam == null)
+            {
+                var go = new GameObject("Main Camera") { tag = "MainCamera" };
+                cam = go.AddComponent<Camera>();
+                go.AddComponent<AudioListener>();
+            }
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = Hex("#1a1c2c");
+            cam.fieldOfView = 50f;
+            cam.nearClipPlane = 0.3f;
+            cam.farClipPlane = 200f;
+            cam.transform.position = new Vector3(0f, 15f, -10f);
+            cam.transform.LookAt(Vector3.zero);
+            audioSrc = cam.gameObject.AddComponent<AudioSource>();
+            audioSrc.playOnAwake = false;
+
+            // 조명
+            var sun = FindAnyObjectByType<Light>();
+            if (sun == null || sun.type != LightType.Directional) sun = new GameObject("Sun").AddComponent<Light>();
+            var lightGo = sun.gameObject;
+            sun.type = LightType.Directional;
+            sun.intensity = 1.15f;
+            sun.color = Hex("#fff4e0");
+            sun.shadows = LightShadows.Soft;
+            lightGo.transform.rotation = Quaternion.Euler(55f, -35f, 0f);
+            RenderSettings.ambientMode = AmbientMode.Flat;
+            RenderSettings.ambientLight = Hex("#6a7590");
+        }
+
+        void BuildWorld()
+        {
+            var world = new GameObject("World").transform;
+            // 바닥: 체크 무늬 풀밭
+            var ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
+            ground.name = "Ground";
+            ground.transform.SetParent(world);
+            ground.transform.localScale = new Vector3(ArenaHalf * 0.22f, 1f, ArenaHalf * 0.22f);
+            ground.GetComponent<Renderer>().sharedMaterial = Mat(Hex("#3f7d3a"));
+            Destroy(ground.GetComponent<Collider>());
+            var rnd = new System.Random(3);
+            for (int x = -9; x <= 9; x++)
+                for (int z = -9; z <= 9; z++)
+                {
+                    if ((x + z) % 2 != 0) continue;
+                    var tile = Prim(PrimitiveType.Cube, world, new Vector3(x * 4.4f, 0.005f, z * 4.4f), new Vector3(4.4f, 0.01f, 4.4f), Hex("#468a40"));
+                    tile.name = "Tile";
+                    tile.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+                }
+            // 나무와 바위
+            for (int i = 0; i < 70; i++)
+            {
+                var p = new Vector3((float)rnd.NextDouble() * 76f - 38f, 0f, (float)rnd.NextDouble() * 76f - 38f);
+                if (p.magnitude < 6f) continue;
+                if (rnd.NextDouble() < 0.6)
+                {
+                    float s = 0.8f + (float)rnd.NextDouble() * 0.7f;
+                    Prim(PrimitiveType.Cylinder, world, p + Vector3.up * 0.6f * s, new Vector3(0.35f, 0.6f, 0.35f) * s, Hex("#6b4a3a"));
+                    Prim(PrimitiveType.Sphere, world, p + Vector3.up * 1.7f * s, new Vector3(1.7f, 1.5f, 1.7f) * s, Hex("#257179"));
+                    Prim(PrimitiveType.Sphere, world, p + new Vector3(0.3f, 2.3f, 0.2f) * s, new Vector3(1.1f, 1f, 1.1f) * s, Hex("#38b764"));
+                }
+                else
+                {
+                    float s = 0.5f + (float)rnd.NextDouble() * 0.8f;
+                    var rock = Prim(PrimitiveType.Cube, world, p + Vector3.up * 0.3f * s, new Vector3(1.2f, 0.7f, 1f) * s, Hex("#94b0c2"));
+                    rock.transform.rotation = Quaternion.Euler(0f, (float)rnd.NextDouble() * 90f, 8f);
+                }
+            }
+            // 울타리
+            for (int i = -19; i <= 19; i++)
+            {
+                float k = i * 2f;
+                foreach (var p in new[] { new Vector3(k, 0.5f, ArenaHalf + 1f), new Vector3(k, 0.5f, -ArenaHalf - 1f), new Vector3(ArenaHalf + 1f, 0.5f, k), new Vector3(-ArenaHalf - 1f, 0.5f, k) })
+                    Prim(PrimitiveType.Cube, world, p, new Vector3(0.4f, 1f, 0.4f), Hex("#6b4a3a"));
+            }
+        }
+
+        GameObject Prim(PrimitiveType type, Transform parent, Vector3 pos, Vector3 scale, Color col)
+        {
+            var go = GameObject.CreatePrimitive(type);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localScale = scale;
+            go.GetComponent<Renderer>().sharedMaterial = Mat(col);
+            var c = go.GetComponent<Collider>();
+            if (c != null) Destroy(c);
+            return go;
+        }
+
+        Material Mat(Color col)
+        {
+            if (mats.TryGetValue(col, out var m)) return m;
+            m = new Material(litShader) { color = col };
+            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.15f);
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.15f);
+            mats[col] = m;
+            return m;
+        }
+
+        // 블렌더 모델(FBX)이 있으면 그걸, 없으면 기본 도형으로 만든 모델을 돌려줘요
+        Transform MakeModel(string name, Transform parent)
+        {
+            var holder = new GameObject(name + "Model").transform;
+            holder.SetParent(parent, false);
+            if (!modelCache.TryGetValue(name, out var prefab))
+            {
+                prefab = Resources.Load<GameObject>("Models/" + name);
+                modelCache[name] = prefab;
+            }
+            if (prefab != null)
+            {
+                var inst = Instantiate(prefab, holder);
+                inst.transform.localPosition = Vector3.zero;
+                inst.transform.localRotation = Quaternion.Euler(0f, ModelYaw, 0f);
+                foreach (var col in inst.GetComponentsInChildren<Collider>()) Destroy(col);
+                return holder;
+            }
+
+            // 기본 도형 모델 (블렌더 모델이 아직 없을 때)
+            switch (name)
+            {
+                case "Hero":
+                    Prim(PrimitiveType.Capsule, holder, new Vector3(0, 0.65f, 0), new Vector3(0.65f, 0.55f, 0.55f), Hex("#3b5dc9"));
+                    Prim(PrimitiveType.Sphere, holder, new Vector3(0, 1.45f, 0), Vector3.one * 0.55f, Hex("#f4c39a"));
+                    Prim(PrimitiveType.Sphere, holder, new Vector3(0, 1.6f, -0.02f), new Vector3(0.6f, 0.35f, 0.6f), Hex("#94b0c2"));
+                    Prim(PrimitiveType.Cube, holder, new Vector3(0.45f, 0.9f, 0.35f), new Vector3(0.1f, 0.1f, 0.9f), Hex("#f4f4f4"));
+                    Prim(PrimitiveType.Cube, holder, new Vector3(-0.1f, 1.48f, 0.26f), new Vector3(0.07f, 0.1f, 0.04f), Hex("#1a1c2c"));
+                    Prim(PrimitiveType.Cube, holder, new Vector3(0.1f, 1.48f, 0.26f), new Vector3(0.07f, 0.1f, 0.04f), Hex("#1a1c2c"));
+                    break;
+                case "Slime":
+                    Prim(PrimitiveType.Sphere, holder, new Vector3(0, 0.38f, 0), new Vector3(1f, 0.75f, 1f), Hex("#38b764"));
+                    Prim(PrimitiveType.Sphere, holder, new Vector3(-0.18f, 0.5f, 0.42f), Vector3.one * 0.14f, Hex("#1a1c2c"));
+                    Prim(PrimitiveType.Sphere, holder, new Vector3(0.18f, 0.5f, 0.42f), Vector3.one * 0.14f, Hex("#1a1c2c"));
+                    break;
+                case "Bat":
+                    Prim(PrimitiveType.Sphere, holder, new Vector3(0, 1.1f, 0), Vector3.one * 0.55f, Hex("#5d275d"));
+                    Prim(PrimitiveType.Cube, holder, new Vector3(-0.5f, 1.15f, 0), new Vector3(0.7f, 0.06f, 0.4f), Hex("#333c57"));
+                    Prim(PrimitiveType.Cube, holder, new Vector3(0.5f, 1.15f, 0), new Vector3(0.7f, 0.06f, 0.4f), Hex("#333c57"));
+                    Prim(PrimitiveType.Sphere, holder, new Vector3(-0.1f, 1.18f, 0.24f), Vector3.one * 0.09f, Hex("#e43b44"));
+                    Prim(PrimitiveType.Sphere, holder, new Vector3(0.1f, 1.18f, 0.24f), Vector3.one * 0.09f, Hex("#e43b44"));
+                    break;
+                case "Goblin":
+                    Prim(PrimitiveType.Capsule, holder, new Vector3(0, 0.5f, 0), new Vector3(0.55f, 0.45f, 0.5f), Hex("#6b4a3a"));
+                    Prim(PrimitiveType.Sphere, holder, new Vector3(0, 1.15f, 0), Vector3.one * 0.55f, Hex("#38b764"));
+                    Prim(PrimitiveType.Cube, holder, new Vector3(-0.38f, 1.25f, 0), new Vector3(0.3f, 0.08f, 0.12f), Hex("#38b764"));
+                    Prim(PrimitiveType.Cube, holder, new Vector3(0.38f, 1.25f, 0), new Vector3(0.3f, 0.08f, 0.12f), Hex("#38b764"));
+                    Prim(PrimitiveType.Sphere, holder, new Vector3(-0.12f, 1.2f, 0.24f), Vector3.one * 0.1f, Hex("#ffcd75"));
+                    Prim(PrimitiveType.Sphere, holder, new Vector3(0.12f, 1.2f, 0.24f), Vector3.one * 0.1f, Hex("#ffcd75"));
+                    break;
+                default: // Skeleton, SkeletonKing
+                    bool king = name == "SkeletonKing";
+                    Prim(PrimitiveType.Capsule, holder, new Vector3(0, 0.6f, 0), new Vector3(0.45f, 0.55f, 0.35f), Hex("#e8e4d8"));
+                    Prim(PrimitiveType.Sphere, holder, new Vector3(0, 1.4f, 0), Vector3.one * 0.5f, Hex("#f4f4f4"));
+                    Prim(PrimitiveType.Cube, holder, new Vector3(-0.1f, 1.42f, 0.22f), new Vector3(0.1f, 0.1f, 0.05f), king ? Hex("#e43b44") : Hex("#1a1c2c"));
+                    Prim(PrimitiveType.Cube, holder, new Vector3(0.1f, 1.42f, 0.22f), new Vector3(0.1f, 0.1f, 0.05f), king ? Hex("#e43b44") : Hex("#1a1c2c"));
+                    if (king) Prim(PrimitiveType.Cylinder, holder, new Vector3(0, 1.72f, 0), new Vector3(0.45f, 0.1f, 0.45f), Hex("#ffcd75"));
+                    break;
+            }
+            return holder;
+        }
+
+        // ===================== 효과음 (코드로 만든 짧은 소리) =====================
+        void BuildSounds()
+        {
+            sndShoot = Tone("shoot", 880f, 1320f, 0.07f, 0.12f, false);
+            sndHit = Tone("hit", 220f, 110f, 0.06f, 0.12f, true);
+            sndPickup = Tone("pickup", 900f, 1500f, 0.06f, 0.08f, false);
+            sndCoin = Tone("coin", 1300f, 1900f, 0.08f, 0.1f, false);
+            sndLevel = Tone("level", 520f, 1560f, 0.4f, 0.2f, false);
+            sndHurt = Tone("hurt", 200f, 70f, 0.18f, 0.25f, true);
+            sndBoom = Tone("boom", 140f, 40f, 0.3f, 0.3f, true);
+        }
+
+        static AudioClip Tone(string name, float f0, float f1, float len, float vol, bool noise)
+        {
+            int rate = 22050, n = (int)(rate * len);
+            var data = new float[n];
+            var r = new System.Random(name.GetHashCode());
+            float phase = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / n;
+                float f = Mathf.Lerp(f0, f1, t);
+                phase += f / rate;
+                float sq = (phase % 1f) < 0.5f ? 1f : -1f;
+                float s = noise ? Mathf.Lerp(sq, (float)r.NextDouble() * 2f - 1f, 0.6f) : sq;
+                data[i] = s * vol * (1f - t) * Mathf.Min(1f, i / 80f);
+            }
+            var clip = AudioClip.Create(name, n, 1, rate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        void Play(AudioClip c, float vol = 1f)
+        {
+            if (c != null && audioSrc != null) audioSrc.PlayOneShot(c, vol);
+        }
+
+        // ===================== 영구 데이터 =====================
+        void LoadMeta()
+        {
+            bankGold = PlayerPrefs.GetInt("DS.gold", 0);
+            bestTime = PlayerPrefs.GetFloat("DS.best", 0f);
+            for (int i = 0; i < treeLv.Length; i++) treeLv[i] = PlayerPrefs.GetInt("DS.tree." + i, 0);
+        }
+
+        void SaveMeta()
+        {
+            PlayerPrefs.SetInt("DS.gold", bankGold);
+            PlayerPrefs.SetFloat("DS.best", bestTime);
+            for (int i = 0; i < treeLv.Length; i++) PlayerPrefs.SetInt("DS.tree." + i, treeLv[i]);
+            PlayerPrefs.Save();
+        }
+
+        int TreeCost(int i) => TreeBaseCost[i] * (treeLv[i] + 1) * (treeLv[i] + 1);
+        bool TreeUnlocked(int i) => TreeRow[i] == 0 || treeLv[PrevNode(i)] > 0;
+
+        static int PrevNode(int i)
+        {
+            for (int j = 0; j < TreeName.Length; j++)
+                if (TreeCol[j] == TreeCol[i] && TreeRow[j] == TreeRow[i] - 1) return j;
+            return i;
+        }
+
+        // ===================== UI 만들기 =====================
+        // UI는 카메라 바로 앞에 붙어 있는 판이에요. 좌표는 화면 가운데가 (0,0), 위아래 끝이 ±uiH 예요.
+        void BuildUI()
+        {
+            uiRoot = new GameObject("UI").transform;
+            uiRoot.SetParent(cam.transform, false);
+            topAnchor = new GameObject("Top").transform;
+            topAnchor.SetParent(uiRoot, false);
+            bottomAnchor = new GameObject("Bottom").transform;
+            bottomAnchor.SetParent(uiRoot, false);
+            FitUI();
+
+            BuildTitle();
+            BuildTree();
+            BuildHud();
+            BuildLevelUp();
+            BuildPause();
+            BuildGameOver();
+        }
+
+        void FitUI()
+        {
+            float aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
+            uiH = Mathf.Max(8f, 4.7f / aspect);
+            uiW = uiH * aspect;
+            const float d = 1f;
+            float viewH = 2f * d * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            uiRoot.localPosition = new Vector3(0f, 0f, d);
+            uiRoot.localRotation = Quaternion.identity;
+            uiRoot.localScale = Vector3.one * (viewH / (2f * uiH));
+            topAnchor.localPosition = new Vector3(0f, uiH, 0f);
+            bottomAnchor.localPosition = new Vector3(0f, -uiH, 0f);
+        }
+
+        Vector2 ScreenToUI(Vector2 s) =>
+            new Vector2((s.x / Screen.width - 0.5f) * 2f * uiW, (s.y / Screen.height - 0.5f) * 2f * uiH);
+
+        Transform Group(string n, Transform parent)
+        {
+            var t = new GameObject(n).transform;
+            t.SetParent(parent, false);
+            return t;
+        }
+
+        SpriteRenderer Box(Transform parent, Vector2 pos, Vector2 size, Color col, int order, Sprite sprite = null)
+        {
+            var go = new GameObject("Box");
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = new Vector3(pos.x, pos.y, 0f);
+            go.transform.localScale = new Vector3(size.x, size.y, 1f);
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = sprite != null ? sprite : WhiteSprite;
+            sr.color = col;
+            sr.sortingOrder = 1000 + order;
+            sr.shadowCastingMode = ShadowCastingMode.Off;
+            if (spriteMat != null) sr.sharedMaterial = spriteMat;
+            return sr;
+        }
+
+        TextMesh Text(Transform parent, string s, Vector2 pos, float h, Color col, TextAnchor anchor, int order)
+        {
+            var go = new GameObject("Text");
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = new Vector3(pos.x, pos.y, 0f);
+            var tm = go.AddComponent<TextMesh>();
+            if (font != null) tm.font = font;
+            tm.fontSize = 48;
+            tm.characterSize = h / 4.8f;
+            tm.anchor = anchor;
+            tm.alignment = anchor == TextAnchor.MiddleLeft || anchor == TextAnchor.UpperLeft ? TextAlignment.Left
+                : anchor == TextAnchor.MiddleRight || anchor == TextAnchor.UpperRight ? TextAlignment.Right : TextAlignment.Center;
+            tm.color = col;
+            tm.text = s;
+            var mr = go.GetComponent<MeshRenderer>();
+            if (font != null) mr.sharedMaterial = font.material;
+            mr.sortingOrder = 1000 + order;
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            return tm;
+        }
+
+        UIButton Button(Transform parent, Vector2 pos, Vector2 size, Color col, string label, float h, Action click, int order = 20)
+        {
+            var b = new UIButton { size = size, click = click };
+            b.t = Group("Button", parent);
+            b.t.localPosition = new Vector3(pos.x, pos.y, 0f);
+            b.bg = Box(b.t, Vector2.zero, size, col, order);
+            Box(b.t, new Vector2(0f, -size.y / 2f + 0.05f), new Vector2(size.x, 0.1f), new Color(0f, 0f, 0f, 0.25f), order + 1);
+            b.label = Text(b.t, label, Vector2.zero, h, Color.white, TextAnchor.MiddleCenter, order + 2);
+            buttons.Add(b);
+            return b;
+        }
+
+        bool ButtonHit(UIButton b, Vector2 ui)
+        {
+            if (!b.t.gameObject.activeInHierarchy) return false;
+            Vector3 c = uiRoot.InverseTransformPoint(b.t.position);
+            return Mathf.Abs(ui.x - c.x) <= b.size.x / 2f && Mathf.Abs(ui.y - c.y) <= b.size.y / 2f;
+        }
+
+        void BuildTitle()
+        {
+            titleScreen = Group("Title", uiRoot).gameObject;
+            var t = titleScreen.transform;
+            Box(t, Vector2.zero, new Vector2(40f, 40f), new Color(0.05f, 0.06f, 0.1f, 0.45f), 0);
+            Text(t, "던전 서바이버", new Vector2(0f, 4.6f), 1.0f, Hex("#ffcd75"), TextAnchor.MiddleCenter, 5);
+            Text(t, "몰려오는 몬스터를 피해 10분 동안 살아남아라", new Vector2(0f, 3.6f), 0.3f, Hex("#c0cbdc"), TextAnchor.MiddleCenter, 5);
+            titleBest = Text(t, "", new Vector2(0f, -2.6f), 0.32f, Color.white, TextAnchor.MiddleCenter, 5);
+            titleGold = Text(t, "", new Vector2(0f, -3.1f), 0.32f, Hex("#ffcd75"), TextAnchor.MiddleCenter, 5);
+            Button(t, new Vector2(0f, -4.4f), new Vector2(5.2f, 1.1f), Hex("#38b764"), "게임 시작", 0.5f, StartRun);
+            Button(t, new Vector2(0f, -5.8f), new Vector2(5.2f, 1.0f), Hex("#3b5dc9"), "스킬 트리", 0.42f, ShowTree);
+            Text(t, "조작: 화면을 누르고 끌어서 이동 · 공격은 자동", new Vector2(0f, -7.0f), 0.24f, Hex("#94b0c2"), TextAnchor.MiddleCenter, 5);
+        }
+
+        void BuildTree()
+        {
+            treeScreen = Group("Tree", uiRoot).gameObject;
+            var t = treeScreen.transform;
+            Box(t, Vector2.zero, new Vector2(40f, 40f), new Color(0.07f, 0.08f, 0.13f, 0.97f), 0);
+            Text(t, "스킬 트리", new Vector2(0f, 6.6f), 0.8f, Hex("#ffcd75"), TextAnchor.MiddleCenter, 5);
+            treeGold = Text(t, "", new Vector2(0f, 5.7f), 0.36f, Hex("#ffcd75"), TextAnchor.MiddleCenter, 5);
+            Text(t, "게임에서 모은 골드로 영구 강화해요. 위 칸을 배워야 아래 칸이 열려요.", new Vector2(0f, 5.1f), 0.22f, Hex("#94b0c2"), TextAnchor.MiddleCenter, 5);
+            for (int c = 0; c < 3; c++)
+            {
+                float x = -3.0f + c * 3.0f;
+                Text(t, TreeColName[c], new Vector2(x, 4.3f), 0.4f, TreeColColor[c], TextAnchor.MiddleCenter, 5);
+                Box(t, new Vector2(x, 0.2f), new Vector2(0.08f, 7.2f), new Color(1f, 1f, 1f, 0.15f), 2);
+            }
+            for (int k = 0; k < TreeName.Length; k++)
+            {
+                int i = k;
+                float x = -3.0f + TreeCol[i] * 3.0f;
+                float y = 3.0f - TreeRow[i] * 2.0f;
+                treeBtn[i] = Button(t, new Vector2(x, y), new Vector2(2.8f, 1.6f), Hex("#262b44"), "", 0.22f, () => BuyTree(i), 10);
+            }
+            treeInfo = Text(t, "", new Vector2(0f, -5.4f), 0.28f, Color.white, TextAnchor.MiddleCenter, 5);
+            Button(t, new Vector2(0f, -6.7f), new Vector2(4.4f, 1.0f), Hex("#566c86"), "돌아가기", 0.42f, ShowTitle);
+        }
+
+        Transform hudTop;
+        UIButton pauseBtn;
+
+        void BuildHud()
+        {
+            hud = Group("Hud", uiRoot).gameObject;
+            hudTop = Group("HudTop", hud.transform); // 화면 위쪽 끝이 y = 0 이에요
+            Box(hudTop, new Vector2(0f, -0.22f), new Vector2(40f, 0.44f), Hex("#1a1c2c"), 1);
+            xpFill = Box(hudTop, new Vector2(-4.6f, -0.22f), new Vector2(0f, 0.44f), Hex("#41a6f6"), 2, WhiteLeft);
+            levelText = Text(hudTop, "", new Vector2(0f, -0.22f), 0.3f, Color.white, TextAnchor.MiddleCenter, 3);
+            timerText = Text(hudTop, "", new Vector2(0f, -1.05f), 0.7f, Color.white, TextAnchor.MiddleCenter, 3);
+            killText = Text(hudTop, "", new Vector2(-4.3f, -0.95f), 0.32f, Hex("#c0cbdc"), TextAnchor.MiddleLeft, 3);
+            goldText = Text(hudTop, "", new Vector2(-4.3f, -1.45f), 0.32f, Hex("#ffcd75"), TextAnchor.MiddleLeft, 3);
+            Box(hudTop, new Vector2(0f, -1.75f), new Vector2(3.4f, 0.28f), Hex("#333c57"), 1);
+            hpFill = Box(hudTop, new Vector2(-1.7f, -1.75f), new Vector2(3.4f, 0.28f), Hex("#e43b44"), 2, WhiteLeft);
+            pauseBtn = Button(hudTop, new Vector2(3.9f, -1.1f), new Vector2(0.9f, 0.9f), Hex("#333c57"), "II", 0.4f, () => { if (state == State.Playing) ShowPause(); });
+
+            // 조이스틱 (누른 곳에 나타나요)
+            joyRoot = Group("Joystick", hud.transform).gameObject;
+            joyBase = Box(joyRoot.transform, Vector2.zero, new Vector2(2.6f, 2.6f), new Color(1f, 1f, 1f, 0.18f), 30, CircleSprite);
+            joyKnob = Box(joyRoot.transform, Vector2.zero, new Vector2(1.1f, 1.1f), new Color(1f, 1f, 1f, 0.55f), 31, CircleSprite);
+            joyRoot.SetActive(false);
+
+            hurtVignette = Box(hud.transform, Vector2.zero, new Vector2(40f, 40f), new Color(0.9f, 0.1f, 0.1f, 0f), 0);
+        }
+
+        void BuildLevelUp()
+        {
+            levelScreen = Group("LevelUp", uiRoot).gameObject;
+            var t = levelScreen.transform;
+            Box(t, Vector2.zero, new Vector2(40f, 40f), new Color(0f, 0f, 0f, 0.72f), 50);
+            Text(t, "레벨 업!", new Vector2(0f, 5.2f), 0.9f, Hex("#ffcd75"), TextAnchor.MiddleCenter, 55);
+            Text(t, "능력 하나를 고르세요", new Vector2(0f, 4.4f), 0.3f, Hex("#c0cbdc"), TextAnchor.MiddleCenter, 55);
+            for (int k = 0; k < 3; k++)
+            {
+                int i = k;
+                float y = 2.6f - k * 2.6f;
+                cardBtn[i] = Button(t, new Vector2(0f, y), new Vector2(8.2f, 2.3f), Hex("#262b44"), "", 0.3f, () => PickSkill(i), 56);
+                cardIcon[i] = Box(t, new Vector2(-3.3f, y), new Vector2(1.3f, 1.3f), Color.white, 60);
+                cardTitle[i] = Text(t, "", new Vector2(-2.3f, y + 0.45f), 0.45f, Color.white, TextAnchor.MiddleLeft, 60);
+                cardLv[i] = Text(t, "", new Vector2(3.8f, y + 0.45f), 0.3f, Hex("#ffcd75"), TextAnchor.MiddleRight, 60);
+                cardDesc[i] = Text(t, "", new Vector2(-2.3f, y - 0.35f), 0.28f, Hex("#c0cbdc"), TextAnchor.MiddleLeft, 60);
+            }
+            levelScreen.SetActive(false);
+        }
+
+        void BuildPause()
+        {
+            pauseScreen = Group("Pause", uiRoot).gameObject;
+            var t = pauseScreen.transform;
+            Box(t, Vector2.zero, new Vector2(40f, 40f), new Color(0f, 0f, 0f, 0.7f), 50);
+            Text(t, "일시정지", new Vector2(0f, 2.6f), 0.9f, Color.white, TextAnchor.MiddleCenter, 55);
+            Button(t, new Vector2(0f, 0.6f), new Vector2(5.2f, 1.1f), Hex("#38b764"), "계속하기", 0.45f, () => SetState(State.Playing), 56);
+            Button(t, new Vector2(0f, -0.9f), new Vector2(5.2f, 1.0f), Hex("#b13e53"), "포기하기", 0.42f, () => EndRun(false), 56);
+            pauseScreen.SetActive(false);
+        }
+
+        void BuildGameOver()
+        {
+            overScreen = Group("GameOver", uiRoot).gameObject;
+            var t = overScreen.transform;
+            Box(t, Vector2.zero, new Vector2(40f, 40f), new Color(0f, 0f, 0f, 0.78f), 50);
+            overTitle = Text(t, "", new Vector2(0f, 4.6f), 0.95f, Color.white, TextAnchor.MiddleCenter, 55);
+            overStats = Text(t, "", new Vector2(0f, 2.2f), 0.38f, Hex("#c0cbdc"), TextAnchor.MiddleCenter, 55);
+            reviveBtn = Button(t, new Vector2(0f, -0.6f), new Vector2(5.2f, 1.0f), Hex("#ff6b8b"), "불사조로 부활", 0.42f, Revive, 56);
+            Button(t, new Vector2(0f, -2.0f), new Vector2(5.2f, 1.0f), Hex("#38b764"), "다시 하기", 0.42f, StartRun, 56);
+            Button(t, new Vector2(0f, -3.4f), new Vector2(5.2f, 1.0f), Hex("#566c86"), "타이틀로", 0.42f, ShowTitle, 56);
+            overScreen.SetActive(false);
+        }
+
+        // ===================== 화면 전환 =====================
+        void SetState(State s)
+        {
+            state = s;
+            titleScreen.SetActive(s == State.Title);
+            treeScreen.SetActive(s == State.Tree);
+            hud.SetActive(s == State.Playing || s == State.LevelUp || s == State.Paused || s == State.GameOver);
+            levelScreen.SetActive(s == State.LevelUp);
+            pauseScreen.SetActive(s == State.Paused);
+            overScreen.SetActive(s == State.GameOver);
+            joyActive = false;
+            joyRoot.SetActive(false);
+        }
+
+        void ShowTitle()
+        {
+            ClearRun();
+            // 타이틀 뒤에는 주인공이 서 있어요
+            player = new GameObject("Player").transform;
+            playerModel = MakeModel("Hero", player);
+            titleBest.text = bestTime > 0 ? "최고 기록 " + FormatTime(bestTime) : "아직 기록이 없어요";
+            titleGold.text = "보유 골드 " + bankGold;
+            SetState(State.Title);
+        }
+
+        void ShowTree()
+        {
+            SetState(State.Tree);
+            RefreshTree();
+        }
+
+        void ShowPause() => SetState(State.Paused);
+
+        void RefreshTree()
+        {
+            treeGold.text = "보유 골드 " + bankGold;
+            for (int i = 0; i < TreeName.Length; i++)
+            {
+                var b = treeBtn[i];
+                bool open = TreeUnlocked(i);
+                bool max = treeLv[i] >= TreeMax[i];
+                string cost = max ? "최대" : !open ? "잠김" : TreeCost(i) + " G";
+                b.label.text = TreeName[i] + "\n" + TreeDesc[i] + "\nLv." + treeLv[i] + "/" + TreeMax[i] + "  " + cost;
+                b.label.color = open ? Color.white : Hex("#566c86");
+                b.bg.color = max ? Hex("#5d4a1f") : !open ? Hex("#1d2033") : bankGold >= TreeCost(i) ? Color.Lerp(Hex("#262b44"), TreeColColor[TreeCol[i]], 0.45f) : Hex("#262b44");
+            }
+        }
+
+        void BuyTree(int i)
+        {
+            if (treeLv[i] >= TreeMax[i]) { treeInfo.text = TreeName[i] + "은(는) 이미 최대예요"; return; }
+            if (!TreeUnlocked(i)) { treeInfo.text = "위 칸(" + TreeName[PrevNode(i)] + ")을 먼저 배워야 해요"; return; }
+            int c = TreeCost(i);
+            if (bankGold < c) { treeInfo.text = "골드가 " + (c - bankGold) + " 부족해요"; return; }
+            bankGold -= c;
+            treeLv[i]++;
+            SaveMeta();
+            Play(sndLevel, 0.6f);
+            treeInfo.text = TreeName[i] + " Lv." + treeLv[i] + " 배웠어요!";
+            RefreshTree();
+        }
+
+        // ===================== 한 판 시작, 끝 =====================
+        void ClearRun()
+        {
+            foreach (var e in enemies) Destroy(e.tr.gameObject);
+            enemies.Clear();
+            foreach (var b in bullets) Destroy(b.tr.gameObject);
+            bullets.Clear();
+            foreach (var p in pickups) Destroy(p.tr.gameObject);
+            pickups.Clear();
+            foreach (var f in floaters) Destroy(f.tm.gameObject);
+            floaters.Clear();
+            foreach (var f in fxs) Destroy(f.tr.gameObject);
+            fxs.Clear();
+            foreach (var f in fireballs) Destroy(f.tr.gameObject);
+            fireballs.Clear();
+            foreach (var b in blades) if (b != null) Destroy(b.gameObject);
+            blades.Clear();
+            if (player != null) Destroy(player.gameObject);
+            player = null;
+        }
+
+        void StartRun()
+        {
+            ClearRun();
+            player = new GameObject("Player").transform;
+            playerModel = MakeModel("Hero", player);
+
+            // 영구 스킬트리 효과
+            maxHp = BaseMaxHp * (1f + 0.1f * treeLv[3]);
+            hp = maxHp;
+            moveSpeed = BaseMoveSpeed * (1f + 0.05f * treeLv[6]);
+            magnet = BaseMagnet * (1f + 0.15f * treeLv[7]);
+            dmgMul = 1f + 0.1f * treeLv[0];
+            cdMul = 1f / (1f + 0.06f * treeLv[1]);
+            critChance = 0.05f * treeLv[2];
+            dmgTaken = 1f - 0.05f * treeLv[4];
+            regen = 0.3f * treeLv[5];
+            reviveLeft = treeLv[9] > 0;
+
+            Array.Clear(skillLv, 0, skillLv.Length);
+            skillLv[0] = 1; // 시작 무기: 마법 화살
+            level = 1;
+            xp = 0f;
+            xpNeed = 5f;
+            kills = 0;
+            runTime = 0f;
+            runGold = 0f;
+            won = false;
+            invuln = 0f;
+            arrowTimer = fireTimer = boltTimer = 0f;
+            spawnTimer = 0f;
+            nextBoss = BossEvery;
+            SetState(State.Playing);
+        }
+
+        void EndRun(bool survived)
+        {
+            won = survived;
+            int gained = Mathf.RoundToInt(runGold);
+            bankGold += gained;
+            if (runTime > bestTime) bestTime = runTime;
+            SaveMeta();
+            overTitle.text = survived ? "생존 성공!" : "쓰러졌다...";
+            overTitle.color = survived ? Hex("#ffcd75") : Hex("#e43b44");
+            overStats.text = "생존 시간  " + FormatTime(runTime) + "\n처치  " + kills + "마리\n레벨  " + level + "\n획득 골드  " + gained + " G";
+            SetReviveVisible(!survived && reviveLeft && state == State.Playing);
+            Play(survived ? sndLevel : sndHurt);
+            SetState(State.GameOver);
+        }
+
+        void SetReviveVisible(bool v) => reviveBtn.t.gameObject.SetActive(v);
+
+        void Revive()
+        {
+            if (!reviveLeft) return;
+            reviveLeft = false;
+            hp = maxHp;
+            invuln = 3f;
+            bankGold -= Mathf.RoundToInt(runGold); // 이어서 하니까 골드는 끝날 때 한 번만
+            // 주변 적 밀어내기
+            foreach (var e in enemies)
+            {
+                var d = e.tr.position - player.position;
+                if (d.magnitude < 6f) e.tr.position = player.position + d.normalized * 6f;
+            }
+            Burst(player.position, 6f, Hex("#ff6b8b"));
+            SetState(State.Playing);
+        }
+
+        // ===================== 매 프레임 =====================
+        void Update()
+        {
+            float dt = Mathf.Min(Time.deltaTime, 0.05f);
+            FitUI();
+            HandleInput();
+
+            if (state == State.Playing) UpdateRun(dt);
+            else if (state == State.Title && playerModel != null)
+                player.rotation = Quaternion.Euler(0f, Time.time * 30f, 0f);
+
+            UpdateEffects(state == State.Playing ? dt : 0f, dt);
+            UpdateCamera(dt);
+            if (state != State.Title && state != State.Tree) RefreshHud();
+            hitSoundCd -= dt;
+        }
+
+        void UpdateCamera(float dt)
+        {
+            Vector3 focus = player != null ? player.position : Vector3.zero;
+            Vector3 want = state == State.Title || state == State.Tree
+                ? focus + new Vector3(0f, 4.5f, -7f)
+                : focus + new Vector3(0f, 15f, -10f);
+            cam.transform.position = Vector3.Lerp(cam.transform.position, want, 1f - Mathf.Exp(-dt * 6f));
+            var look = Quaternion.LookRotation(focus + Vector3.up * (state == State.Title || state == State.Tree ? 1.6f : 0f) - cam.transform.position);
+            cam.transform.rotation = Quaternion.Slerp(cam.transform.rotation, look, 1f - Mathf.Exp(-dt * 8f));
+        }
+
+        // ---------- 입력 ----------
+        void HandleInput()
+        {
+            bool has = GetPointer(out var sp, out bool down, out bool held, out bool up);
+            Vector2 ui = has ? ScreenToUI(sp) : Vector2.zero;
+
+            if (down)
+            {
+                pressedButton = null;
+                for (int i = buttons.Count - 1; i >= 0; i--)
+                    if (ButtonHit(buttons[i], ui)) { pressedButton = buttons[i]; break; }
+                if (pressedButton != null) pressedButton.t.localScale = Vector3.one * 0.94f;
+                else if (state == State.Playing)
+                {
+                    joyActive = true;
+                    joyOrigin = ui;
+                    joyNow = ui;
+                }
+            }
+            if (joyActive && held) joyNow = ui;
+            if (up || (!held && !down))
+            {
+                if (pressedButton != null)
+                {
+                    var b = pressedButton;
+                    pressedButton = null;
+                    b.t.localScale = Vector3.one;
+                    if (up && ButtonHit(b, ui)) b.click();
+                }
+                joyActive = false;
+            }
+
+            joyRoot.SetActive(joyActive && state == State.Playing);
+            if (joyActive)
+            {
+                Vector2 d = Vector2.ClampMagnitude(joyNow - joyOrigin, 1.1f);
+                joyBase.transform.localPosition = joyOrigin;
+                joyKnob.transform.localPosition = joyOrigin + d;
+            }
+        }
+
+        Vector3 MoveInput()
+        {
+            Vector2 v = Vector2.zero;
+            if (joyActive)
+            {
+                Vector2 d = joyNow - joyOrigin;
+                if (d.magnitude > 0.12f) v = Vector2.ClampMagnitude(d / 1.1f, 1f);
+            }
+#if ENABLE_INPUT_SYSTEM
+            var kb = Keyboard.current;
+            if (kb != null)
+            {
+                if (kb.wKey.isPressed || kb.upArrowKey.isPressed) v.y += 1f;
+                if (kb.sKey.isPressed || kb.downArrowKey.isPressed) v.y -= 1f;
+                if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) v.x += 1f;
+                if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) v.x -= 1f;
+            }
+#else
+            v.x += Input.GetAxisRaw("Horizontal");
+            v.y += Input.GetAxisRaw("Vertical");
+#endif
+            v = Vector2.ClampMagnitude(v, 1f);
+            return new Vector3(v.x, 0f, v.y);
+        }
+
+        bool GetPointer(out Vector2 pos, out bool down, out bool held, out bool up)
+        {
+#if ENABLE_INPUT_SYSTEM
+            var ts = Touchscreen.current;
+            if (ts != null && (ts.primaryTouch.press.isPressed || ts.primaryTouch.press.wasReleasedThisFrame))
+            {
+                pos = ts.primaryTouch.position.ReadValue();
+                down = ts.primaryTouch.press.wasPressedThisFrame;
+                held = ts.primaryTouch.press.isPressed;
+                up = ts.primaryTouch.press.wasReleasedThisFrame;
+                return true;
+            }
+            var ms = Mouse.current;
+            if (ms != null)
+            {
+                pos = ms.position.ReadValue();
+                down = ms.leftButton.wasPressedThisFrame;
+                held = ms.leftButton.isPressed;
+                up = ms.leftButton.wasReleasedThisFrame;
+                return true;
+            }
+#else
+            if (Input.touchCount > 0)
+            {
+                var t = Input.GetTouch(0);
+                pos = t.position;
+                down = t.phase == TouchPhase.Began;
+                up = t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled;
+                held = !up;
+                return true;
+            }
+            pos = Input.mousePosition;
+            down = Input.GetMouseButtonDown(0);
+            held = Input.GetMouseButton(0);
+            up = Input.GetMouseButtonUp(0);
+            return true;
+#endif
+#if ENABLE_INPUT_SYSTEM
+            pos = Vector2.zero;
+            down = held = up = false;
+            return false;
+#endif
+        }
+
+        // ---------- 전투 ----------
+        void UpdateRun(float dt)
+        {
+            runTime += dt;
+            invuln -= dt;
+            hurtFlash -= dt;
+            hp = Mathf.Min(maxHp, hp + regen * dt);
+
+            // 이동
+            Vector3 mv = MoveInput();
+            Vector3 pos = player.position + mv * moveSpeed * dt;
+            pos.x = Mathf.Clamp(pos.x, -ArenaHalf, ArenaHalf);
+            pos.z = Mathf.Clamp(pos.z, -ArenaHalf, ArenaHalf);
+            player.position = pos;
+            Enemy near = Nearest(player.position, 30f);
+            Vector3 face = mv.sqrMagnitude > 0.01f ? mv : near != null ? (near.tr.position - player.position) : Vector3.zero;
+            face.y = 0f;
+            if (face.sqrMagnitude > 0.001f)
+                player.rotation = Quaternion.Slerp(player.rotation, Quaternion.LookRotation(face), 1f - Mathf.Exp(-dt * 14f));
+            float hop = mv.sqrMagnitude > 0.01f ? Mathf.Abs(Mathf.Sin(runTime * 12f)) * 0.18f : 0f;
+            playerModel.localPosition = new Vector3(0f, hop, 0f);
+            bool blink = invuln > 0f && Mathf.Repeat(runTime * 10f, 1f) < 0.5f;
+            playerModel.gameObject.SetActive(!blink);
+
+            SpawnEnemies(dt);
+            UpdateWeapons(dt);
+            UpdateEnemies(dt);
+            UpdateBullets(dt);
+            UpdatePickups(dt);
+
+            if (runTime >= WinTime) EndRun(true);
+        }
+
+        void SpawnEnemies(float dt)
+        {
+            if (runTime >= nextBoss)
+            {
+                nextBoss += BossEvery;
+                SpawnEnemy(4);
+                ShowBanner("보스 등장! 해골 왕", Hex("#e43b44"));
+            }
+            spawnTimer -= dt;
+            if (spawnTimer > 0f) return;
+            float k = Mathf.Clamp01(runTime / WinTime);
+            spawnTimer = Mathf.Lerp(0.9f, 0.16f, k);
+            int count = 1 + (int)(runTime / 100f);
+            for (int i = 0; i < count && enemies.Count < MaxEnemies; i++)
+            {
+                int kind;
+                float r = UnityEngine.Random.value;
+                if (runTime < 45f) kind = 0;
+                else if (runTime < 120f) kind = r < 0.65f ? 0 : 1;
+                else if (runTime < 240f) kind = r < 0.35f ? 0 : r < 0.6f ? 1 : 2;
+                else kind = r < 0.2f ? 0 : r < 0.4f ? 1 : r < 0.7f ? 2 : 3;
+                SpawnEnemy(kind);
+            }
+        }
+
+        void SpawnEnemy(int kind)
+        {
+            float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+            Vector3 p = player.position + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * UnityEngine.Random.Range(15f, 19f);
+            p.x = Mathf.Clamp(p.x, -ArenaHalf, ArenaHalf);
+            p.z = Mathf.Clamp(p.z, -ArenaHalf, ArenaHalf);
+            float scale = 1f + runTime / 50f; // 시간이 지날수록 단단해져요
+            var tr = new GameObject("Enemy").transform;
+            tr.position = p;
+            var e = new Enemy
+            {
+                tr = tr,
+                kind = kind,
+                boss = kind == 4,
+                maxHp = EnemyHp[kind] * scale,
+                speed = EnemySpeed[kind] * UnityEngine.Random.Range(0.9f, 1.1f),
+                dmg = EnemyDmg[kind] * (1f + runTime / 300f),
+                radius = EnemyRadius[kind],
+                xp = EnemyXp[kind],
+            };
+            e.hp = e.maxHp;
+            e.model = MakeModel(EnemyModel[kind], tr);
+            if (e.boss) e.model.localScale = Vector3.one * 2.4f;
+            enemies.Add(e);
+        }
+
+        void UpdateEnemies(float dt)
+        {
+            Vector3 pp = player.position;
+            for (int i = enemies.Count - 1; i >= 0; i--)
+            {
+                var e = enemies[i];
+                Vector3 to = pp - e.tr.position;
+                to.y = 0f;
+                float dist = to.magnitude;
+                Vector3 dir = dist > 0.01f ? to / dist : Vector3.zero;
+                e.tr.position += dir * e.speed * dt;
+                if (dir.sqrMagnitude > 0f) e.tr.rotation = Quaternion.LookRotation(dir);
+                e.contactTimer -= dt;
+                e.bladeTimer -= dt;
+
+                // 서로 겹치지 않게 살짝 밀어내기
+                for (int j = i - 1; j >= 0 && j > i - 12; j--)
+                {
+                    var o = enemies[j];
+                    Vector3 d = e.tr.position - o.tr.position;
+                    d.y = 0f;
+                    float min = e.radius + o.radius;
+                    float m = d.magnitude;
+                    if (m < min && m > 0.001f)
+                    {
+                        Vector3 push = d / m * (min - m) * 0.5f;
+                        e.tr.position += push;
+                        o.tr.position -= push;
+                    }
+                }
+
+                // 부딪히면 피해
+                if (dist < e.radius + 0.5f && e.contactTimer <= 0f)
+                {
+                    e.contactTimer = 0.6f;
+                    HurtPlayer(e.dmg);
+                }
+
+                // 통통 튀는 움직임, 맞았을 때 찌그러짐
+                e.hop += dt * (e.kind == 1 ? 14f : 8f);
+                e.punch = Mathf.MoveTowards(e.punch, 0f, dt * 6f);
+                float baseS = e.boss ? 2.4f : 1f;
+                float squash = 1f + e.punch * 0.3f;
+                e.model.localScale = new Vector3(baseS * squash, baseS / squash, baseS * squash);
+                e.model.localPosition = new Vector3(0f, e.kind == 1 ? Mathf.Sin(e.hop) * 0.2f : Mathf.Abs(Mathf.Sin(e.hop)) * 0.12f, 0f);
+            }
+        }
+
+        void HurtPlayer(float dmg)
+        {
+            if (invuln > 0f || state != State.Playing) return;
+            float d = dmg * dmgTaken;
+            hp -= d;
+            hurtFlash = 0.25f;
+            invuln = 0.35f;
+            Play(sndHurt, 0.5f);
+            SpawnFloater(player.position + Vector3.up * 2.2f, "-" + Mathf.CeilToInt(d), Hex("#ff6b6b"), 0.45f);
+            if (hp <= 0f)
+            {
+                hp = 0f;
+                EndRun(false);
+            }
+        }
+
+        Enemy Nearest(Vector3 p, float range)
+        {
+            Enemy best = null;
+            float bd = range * range;
+            foreach (var e in enemies)
+            {
+                float d = (e.tr.position - p).sqrMagnitude;
+                if (d < bd) { bd = d; best = e; }
+            }
+            return best;
+        }
+
+        void DamageEnemy(Enemy e, float dmg, Color col)
+        {
+            if (e.hp <= 0f) return;
+            bool crit = UnityEngine.Random.value < critChance;
+            float d = dmg * dmgMul * (crit ? 2f : 1f);
+            e.hp -= d;
+            e.punch = 1f;
+            SpawnFloater(e.tr.position + Vector3.up * (e.boss ? 4.2f : 1.9f), (crit ? "치명! " : "") + Mathf.CeilToInt(d), crit ? Hex("#ff4d4d") : col, crit ? 0.6f : 0.42f);
+            if (hitSoundCd <= 0f) { Play(sndHit, 0.35f); hitSoundCd = 0.06f; }
+            if (e.hp <= 0f) KillEnemy(e);
+        }
+
+        void KillEnemy(Enemy e)
+        {
+            enemies.Remove(e);
+            kills++;
+            Vector3 p = e.tr.position;
+            Burst(p + Vector3.up * 0.6f, e.boss ? 3.5f : 1.2f, e.boss ? Hex("#ffcd75") : Hex("#c0cbdc"));
+            // 경험치 보석
+            if (pickups.Count < 350) SpawnPickup(p, e.xp, false);
+            else GainXp(e.xp);
+            // 골드
+            if (e.boss)
+            {
+                for (int i = 0; i < 25; i++)
+                    SpawnPickup(p + new Vector3(UnityEngine.Random.Range(-2f, 2f), 0f, UnityEngine.Random.Range(-2f, 2f)), 3f, true);
+                Play(sndBoom);
+            }
+            else if (UnityEngine.Random.value < 0.08f) SpawnPickup(p + Vector3.right * 0.4f, 1f, true);
+            Destroy(e.tr.gameObject);
+        }
+
+        // ---------- 무기 ----------
+        void UpdateWeapons(float dt)
+        {
+            // 0. 마법 화살
+            int lv = skillLv[0];
+            if (lv > 0)
+            {
+                arrowTimer -= dt;
+                if (arrowTimer <= 0f)
+                {
+                    var target = Nearest(player.position, 14f);
+                    if (target != null)
+                    {
+                        arrowTimer = 0.85f * cdMul;
+                        int shots = 1 + (lv >= 2 ? 1 : 0) + (lv >= 4 ? 1 : 0);
+                        Vector3 baseDir = target.tr.position - player.position;
+                        baseDir.y = 0f;
+                        baseDir.Normalize();
+                        for (int s = 0; s < shots; s++)
+                        {
+                            float spread = (s - (shots - 1) / 2f) * 12f;
+                            FireArrow(Quaternion.Euler(0f, spread, 0f) * baseDir, 9f + 4f * lv, lv >= 5 ? 2 : lv >= 3 ? 1 : 0);
+                        }
+                        Play(sndShoot, 0.25f);
+                    }
+                }
+            }
+
+            // 1. 회전 칼날
+            lv = skillLv[1];
+            int bladeCount = lv > 0 ? lv + 1 : 0;
+            while (blades.Count < bladeCount)
+            {
+                var b = Prim(PrimitiveType.Cube, null, Vector3.zero, new Vector3(0.18f, 0.12f, 1.1f), Hex("#f4f4f4")).transform;
+                b.name = "Blade";
+                blades.Add(b);
+            }
+            if (bladeCount > 0)
+            {
+                bladeAngle += dt * (2.6f + 0.2f * lv);
+                float radius = 2.1f + 0.15f * lv;
+                for (int i = 0; i < blades.Count; i++)
+                {
+                    float a = bladeAngle + i * Mathf.PI * 2f / blades.Count;
+                    Vector3 bp = player.position + new Vector3(Mathf.Cos(a) * radius, 0.9f, Mathf.Sin(a) * radius);
+                    blades[i].position = bp;
+                    blades[i].rotation = Quaternion.Euler(0f, -a * Mathf.Rad2Deg, 0f);
+                    for (int j = enemies.Count - 1; j >= 0; j--)
+                    {
+                        var e = enemies[j];
+                        if (e.bladeTimer > 0f) continue;
+                        Vector3 d = e.tr.position - bp;
+                        d.y = 0f;
+                        if (d.magnitude < e.radius + 0.6f)
+                        {
+                            e.bladeTimer = 0.4f;
+                            DamageEnemy(e, 7f + 3f * lv, Hex("#f4f4f4"));
+                        }
+                    }
+                }
+            }
+
+            // 2. 화염구
+            lv = skillLv[2];
+            if (lv > 0)
+            {
+                fireTimer -= dt;
+                if (fireTimer <= 0f)
+                {
+                    var target = RandomEnemy(10f);
+                    if (target != null)
+                    {
+                        fireTimer = (3.2f - 0.3f * lv) * cdMul;
+                        var ball = Prim(PrimitiveType.Sphere, null, player.position + Vector3.up, Vector3.one * 0.5f, Hex("#ef7d57")).transform;
+                        fireballs.Add(new Fireball { tr = ball, start = player.position + Vector3.up, target = target.tr.position, dmg = 22f + 10f * lv, radius = 1.9f + 0.3f * lv });
+                    }
+                }
+            }
+
+            // 3. 번개
+            lv = skillLv[3];
+            if (lv > 0)
+            {
+                boltTimer -= dt;
+                if (boltTimer <= 0f && enemies.Count > 0)
+                {
+                    boltTimer = (2.4f - 0.2f * lv) * cdMul;
+                    for (int s = 0; s < lv; s++)
+                    {
+                        var e = RandomEnemy(11f);
+                        if (e == null) break;
+                        var bolt = Prim(PrimitiveType.Cube, null, e.tr.position + Vector3.up * 4f, new Vector3(0.25f, 8f, 0.25f), Hex("#fff4a0")).transform;
+                        fxs.Add(new Fx { tr = bolt, life = 0.18f, maxLife = 0.18f, from = bolt.localScale, to = new Vector3(0.02f, 8f, 0.02f) });
+                        DamageEnemy(e, 18f + 9f * lv, Hex("#ffcd75"));
+                    }
+                    Play(sndBoom, 0.3f);
+                }
+            }
+
+            // 화염구 날아가기, 폭발
+            for (int i = fireballs.Count - 1; i >= 0; i--)
+            {
+                var f = fireballs[i];
+                f.t += dt / 0.35f;
+                Vector3 p = Vector3.Lerp(f.start, f.target + Vector3.up * 0.5f, f.t) + Vector3.up * Mathf.Sin(f.t * Mathf.PI) * 2f;
+                f.tr.position = p;
+                if (f.t < 1f) continue;
+                Burst(f.target + Vector3.up * 0.3f, f.radius, Hex("#ef7d57"));
+                Play(sndBoom, 0.4f);
+                for (int j = enemies.Count - 1; j >= 0; j--)
+                {
+                    var e = enemies[j];
+                    Vector3 d = e.tr.position - f.target;
+                    d.y = 0f;
+                    if (d.magnitude < f.radius + e.radius) DamageEnemy(e, f.dmg, Hex("#ef7d57"));
+                }
+                Destroy(f.tr.gameObject);
+                fireballs.RemoveAt(i);
+            }
+        }
+
+        Enemy RandomEnemy(float range)
+        {
+            int start = UnityEngine.Random.Range(0, Mathf.Max(1, enemies.Count));
+            for (int k = 0; k < enemies.Count; k++)
+            {
+                var e = enemies[(start + k) % enemies.Count];
+                if ((e.tr.position - player.position).sqrMagnitude < range * range) return e;
+            }
+            return null;
+        }
+
+        void FireArrow(Vector3 dir, float dmg, int pierce)
+        {
+            var tr = Prim(PrimitiveType.Capsule, null, player.position + Vector3.up * 0.9f + dir * 0.6f, new Vector3(0.18f, 0.35f, 0.18f), Hex("#73eff7")).transform;
+            tr.rotation = Quaternion.LookRotation(dir) * Quaternion.Euler(90f, 0f, 0f);
+            bullets.Add(new Bullet { tr = tr, dir = dir, life = 1.3f, dmg = dmg, speed = 15f, pierce = pierce });
+        }
+
+        void UpdateBullets(float dt)
+        {
+            for (int i = bullets.Count - 1; i >= 0; i--)
+            {
+                var b = bullets[i];
+                b.tr.position += b.dir * b.speed * dt;
+                b.life -= dt;
+                bool dead = b.life <= 0f;
+                if (!dead)
+                {
+                    for (int j = enemies.Count - 1; j >= 0; j--)
+                    {
+                        var e = enemies[j];
+                        if (b.hit.Contains(e)) continue;
+                        Vector3 d = e.tr.position - b.tr.position;
+                        d.y = 0f;
+                        if (d.magnitude < e.radius + 0.25f)
+                        {
+                            b.hit.Add(e);
+                            DamageEnemy(e, b.dmg, Hex("#73eff7"));
+                            if (b.pierce-- <= 0) { dead = true; break; }
+                        }
+                    }
+                }
+                if (dead)
+                {
+                    Destroy(b.tr.gameObject);
+                    bullets.RemoveAt(i);
+                }
+            }
+        }
+
+        // ---------- 보석, 골드 ----------
+        void SpawnPickup(Vector3 p, float value, bool coin)
+        {
+            var tr = coin
+                ? Prim(PrimitiveType.Cylinder, null, p + Vector3.up * 0.3f, new Vector3(0.38f, 0.04f, 0.38f), Hex("#ffcd75")).transform
+                : Prim(PrimitiveType.Cube, null, p + Vector3.up * 0.3f, Vector3.one * (value >= 10f ? 0.45f : 0.26f), value >= 10f ? Hex("#ff6b8b") : Hex("#41a6f6")).transform;
+            if (coin) tr.rotation = Quaternion.Euler(90f, 0f, 0f);
+            pickups.Add(new Pickup { tr = tr, value = value, coin = coin });
+        }
+
+        void UpdatePickups(float dt)
+        {
+            Vector3 pp = player.position + Vector3.up * 0.3f;
+            for (int i = pickups.Count - 1; i >= 0; i--)
+            {
+                var g = pickups[i];
+                Vector3 d = pp - g.tr.position;
+                float dist = d.magnitude;
+                if (!g.pulled && dist < magnet) g.pulled = true;
+                if (g.pulled) g.tr.position += d.normalized * Mathf.Min(dist, (10f + (magnet - dist) * 3f) * dt);
+                if (g.coin) g.tr.Rotate(0f, 0f, 180f * dt, Space.Self);
+                else g.tr.rotation = Quaternion.Euler(45f, runTime * 120f, 45f);
+                if (dist < 0.6f)
+                {
+                    if (g.coin)
+                    {
+                        float gain = g.value * (1f + runTime / 120f) * (1f + 0.15f * treeLv[8]);
+                        runGold += gain;
+                        Play(sndCoin, 0.3f);
+                    }
+                    else
+                    {
+                        GainXp(g.value);
+                        Play(sndPickup, 0.18f);
+                    }
+                    Destroy(g.tr.gameObject);
+                    pickups.RemoveAt(i);
+                }
+            }
+        }
+
+        void GainXp(float v)
+        {
+            xp += v;
+            if (xp >= xpNeed && state == State.Playing)
+            {
+                xp -= xpNeed;
+                level++;
+                xpNeed = Mathf.Round(5f + level * 3.5f + level * level * 0.35f);
+                OpenLevelUp();
+            }
+        }
+
+        // ---------- 레벨업 ----------
+        void OpenLevelUp()
+        {
+            var pool = new List<int>();
+            for (int i = 0; i < SkillName.Length; i++)
+                if (skillLv[i] < SkillMax) pool.Add(i);
+            for (int k = 0; k < 3; k++)
+            {
+                int pick = -1;
+                if (pool.Count > 0)
+                {
+                    int idx = UnityEngine.Random.Range(0, pool.Count);
+                    pick = pool[idx];
+                    pool.RemoveAt(idx);
+                }
+                cardSkill[k] = pick;
+                bool show = pick >= 0 || k == 0;
+                cardBtn[k].t.gameObject.SetActive(show);
+                cardIcon[k].gameObject.SetActive(show);
+                cardTitle[k].gameObject.SetActive(show);
+                cardDesc[k].gameObject.SetActive(show);
+                cardLv[k].gameObject.SetActive(show);
+                if (pick < 0)
+                {
+                    cardIcon[k].color = Hex("#ff6b8b");
+                    cardTitle[k].text = "회복 물약";
+                    cardDesc[k].text = "체력을 모두 회복해요";
+                    cardLv[k].text = "";
+                    continue;
+                }
+                cardIcon[k].color = SkillColor[pick];
+                cardTitle[k].text = SkillName[pick];
+                cardDesc[k].text = SkillDesc[pick];
+                cardLv[k].text = skillLv[pick] == 0 ? "새로 얻기!" : "Lv." + skillLv[pick] + " → " + (skillLv[pick] + 1);
+            }
+            Play(sndLevel, 0.7f);
+            SetState(State.LevelUp);
+        }
+
+        void PickSkill(int card)
+        {
+            int s = cardSkill[card];
+            if (s < 0) hp = maxHp;
+            else
+            {
+                skillLv[s]++;
+                switch (s)
+                {
+                    case 4: dmgMul += 0.15f; break;
+                    case 5: cdMul *= 0.92f; break;
+                    case 6: moveSpeed *= 1.1f; break;
+                    case 7: maxHp += 20f; hp = Mathf.Min(maxHp, hp + maxHp * 0.3f); break;
+                    case 8: magnet *= 1.3f; break;
+                }
+            }
+            SetState(State.Playing);
+            // 한 번에 여러 레벨이 오르면 이어서 고르기
+            if (xp >= xpNeed) GainXp(0f);
+        }
+
+        // ---------- 연출 ----------
+        void SpawnFloater(Vector3 p, string s, Color col, float h)
+        {
+            if (floaters.Count > 80) return;
+            var go = new GameObject("Dmg");
+            go.transform.position = p + new Vector3(UnityEngine.Random.Range(-0.3f, 0.3f), 0f, 0f);
+            var tm = go.AddComponent<TextMesh>();
+            if (font != null) tm.font = font;
+            tm.fontSize = 48;
+            tm.characterSize = h / 4.8f;
+            tm.anchor = TextAnchor.MiddleCenter;
+            tm.alignment = TextAlignment.Center;
+            tm.color = col;
+            tm.text = s;
+            var mr = go.GetComponent<MeshRenderer>();
+            if (font != null) mr.sharedMaterial = font.material;
+            mr.sortingOrder = 500;
+            floaters.Add(new Floater { tm = tm, life = 0.7f, maxLife = 0.7f, vel = new Vector3(0f, 2.2f, 0f), col = col });
+        }
+
+        void Burst(Vector3 p, float size, Color col)
+        {
+            var tr = Prim(PrimitiveType.Sphere, null, p, Vector3.one * 0.2f, col).transform;
+            tr.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+            fxs.Add(new Fx { tr = tr, life = 0.25f, maxLife = 0.25f, from = Vector3.one * size * 0.6f, to = Vector3.one * 0.01f });
+        }
+
+        void ShowBanner(string s, Color col)
+        {
+            var go = new GameObject("Banner");
+            go.transform.SetParent(uiRoot, false);
+            var tm = Text(go.transform, s, new Vector2(0f, 3.2f), 0.7f, col, TextAnchor.MiddleCenter, 40);
+            floaters.Add(new Floater { tm = tm, life = 2.2f, maxLife = 2.2f, vel = Vector3.zero, col = col });
+        }
+
+        void UpdateEffects(float gameDt, float realDt)
+        {
+            Quaternion face = cam.transform.rotation;
+            for (int i = floaters.Count - 1; i >= 0; i--)
+            {
+                var f = floaters[i];
+                f.life -= realDt;
+                if (f.life <= 0f)
+                {
+                    Destroy(f.tm.transform.parent != null && f.tm.transform.parent.name == "Banner" ? f.tm.transform.parent.gameObject : f.tm.gameObject);
+                    floaters.RemoveAt(i);
+                    continue;
+                }
+                if (f.tm.transform.parent == null)
+                {
+                    f.tm.transform.position += f.vel * realDt;
+                    f.tm.transform.rotation = face;
+                }
+                var c = f.col;
+                c.a = Mathf.Clamp01(f.life / f.maxLife * 2f);
+                f.tm.color = c;
+            }
+            for (int i = fxs.Count - 1; i >= 0; i--)
+            {
+                var f = fxs[i];
+                f.life -= realDt;
+                if (f.life <= 0f)
+                {
+                    Destroy(f.tr.gameObject);
+                    fxs.RemoveAt(i);
+                    continue;
+                }
+                f.tr.localScale = Vector3.Lerp(f.to, f.from, f.life / f.maxLife);
+            }
+        }
+
+        void RefreshHud()
+        {
+            hudTop.localPosition = new Vector3(0f, uiH, 0f);
+            xpFill.transform.localPosition = new Vector3(-uiW, -0.22f, 0f);
+            xpFill.transform.localScale = new Vector3(2f * uiW * Mathf.Clamp01(xp / xpNeed), 0.44f, 1f);
+            levelText.text = "Lv." + level;
+            timerText.text = FormatTime(runTime);
+            killText.text = "처치 " + kills;
+            killText.transform.localPosition = new Vector3(-uiW + 0.3f, -0.95f, 0f);
+            goldText.text = "골드 " + Mathf.RoundToInt(runGold);
+            goldText.transform.localPosition = new Vector3(-uiW + 0.3f, -1.45f, 0f);
+            pauseBtn.t.localPosition = new Vector3(uiW - 0.65f, -1.1f, 0f);
+            hpFill.transform.localScale = new Vector3(3.4f * Mathf.Clamp01(hp / maxHp), 0.28f, 1f);
+            float v = Mathf.Clamp01(hurtFlash / 0.25f) * 0.35f + (hp < maxHp * 0.25f ? 0.08f + 0.06f * Mathf.Sin(Time.time * 6f) : 0f);
+            hurtVignette.color = new Color(0.9f, 0.1f, 0.1f, state == State.Playing ? v : 0f);
+        }
+
+        // ===================== 도우미 =====================
+        static string FormatTime(float s)
+        {
+            int t = Mathf.FloorToInt(s);
+            return (t / 60).ToString("00", Inv) + ":" + (t % 60).ToString("00", Inv);
+        }
+
+        static Color Hex(string h)
+        {
+            ColorUtility.TryParseHtmlString(h, out var c);
+            return c;
+        }
+
+        static Sprite white, whiteLeft, circle;
+
+        static Sprite WhiteSprite => white != null ? white : (white = MakeSolid(new Vector2(0.5f, 0.5f)));
+        static Sprite WhiteLeft => whiteLeft != null ? whiteLeft : (whiteLeft = MakeSolid(new Vector2(0f, 0.5f)));
+
+        static Sprite MakeSolid(Vector2 pivot)
+        {
+            var t = new Texture2D(4, 4, TextureFormat.RGBA32, false);
+            var px = new Color32[16];
+            for (int i = 0; i < 16; i++) px[i] = new Color32(255, 255, 255, 255);
+            t.SetPixels32(px);
+            t.Apply();
+            return Sprite.Create(t, new Rect(0, 0, 4, 4), pivot, 4);
+        }
+
+        static Sprite CircleSprite
+        {
+            get
+            {
+                if (circle != null) return circle;
+                const int n = 64;
+                var t = new Texture2D(n, n, TextureFormat.RGBA32, false);
+                var px = new Color32[n * n];
+                for (int y = 0; y < n; y++)
+                    for (int x = 0; x < n; x++)
+                    {
+                        float dx = x + 0.5f - n / 2f, dy = y + 0.5f - n / 2f;
+                        float a = Mathf.Clamp01(n / 2f - Mathf.Sqrt(dx * dx + dy * dy));
+                        px[y * n + x] = new Color32(255, 255, 255, (byte)(a * 255));
+                    }
+                t.SetPixels32(px);
+                t.Apply();
+                circle = Sprite.Create(t, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), n);
+                return circle;
+            }
+        }
+
+        void OnApplicationPause(bool paused)
+        {
+            if (paused && state == State.Playing) ShowPause();
+        }
+    }
+}
