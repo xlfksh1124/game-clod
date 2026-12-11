@@ -43,7 +43,7 @@ namespace Survivor
         const float ArenaHalf = 38f;          // 맵 크기 (가운데에서 끝까지)
         const float BaseMoveSpeed = 5.5f;
         const float BaseMaxHp = 100f;
-        const float BaseMagnet = 0f;          // 처음엔 끌어당기기 없음: 직접 밟아야 먹어요
+        const float BaseMagnet = 1f;          // 처음엔 아주 가까운 것만 끌어당겨요
         const int MaxEnemies = 220;
         const float BossEvery = 120f;         // 2분마다 보스
         const float ModelYaw = 0f;            // 블렌더 모델이 뒤를 보고 있으면 180으로 바꾸세요
