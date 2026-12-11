@@ -1205,6 +1205,7 @@ namespace Survivor
             Button(t, new Vector2(0f, -4.4f), new Vector2(5.2f, 1.1f), Hex("#38b764"), "게임 시작", 0.5f, ShowStageSelect);
             Button(t, new Vector2(-1.35f, -5.8f), new Vector2(2.5f, 1.0f), Hex("#3b5dc9"), "스킬 트리", 0.36f, ShowTree);
             Button(t, new Vector2(1.35f, -5.8f), new Vector2(2.5f, 1.0f), Hex("#b55088"), "장비 뽑기", 0.36f, ShowGacha);
+            titleJobBtn = Button(t, new Vector2(0f, -7.0f), new Vector2(5.2f, 1.0f), Hex("#7a5a2e"), "", 0.36f, ShowJobSelect);
         }
 
         // ===================== 장비 뽑기 =====================
@@ -1468,7 +1469,8 @@ namespace Survivor
             if (!StageOpen(i)) { stageInfo.text = StageLabel(Mathf.Max(0, i - 1)) + " 스테이지를 먼저 깨야 열려요"; Play(sndHurt, 0.3f); return; }
             stage = i;
             SaveMeta();
-            ShowJobSelect();   // 스테이지 다음엔 직업 고르기
+            StartRun();
+            ShowBanner(StageName(stage) + "  /  " + JobName[job], StageColor(stage));
         }
 
         // ===================== 직업 =====================
@@ -1500,7 +1502,7 @@ namespace Survivor
                 float y = 4.1f - i * 1.55f;
                 jobBtn[i] = Button(t, new Vector2(0f, y), new Vector2(8.4f, 1.35f), Hex("#262b44"), "", 0.26f, () => PickJob(i), 10);
             }
-            Button(t, new Vector2(0f, -6.6f), new Vector2(4.4f, 1.0f), Hex("#566c86"), "돌아가기", 0.42f, ShowStageSelect);
+            Button(t, new Vector2(0f, -6.6f), new Vector2(4.4f, 1.0f), Hex("#566c86"), "돌아가기", 0.42f, ShowTitle);
             jobScreen.SetActive(false);
         }
 
@@ -1511,7 +1513,7 @@ namespace Survivor
             {
                 var b = jobBtn[i];
                 int sk = JobSkill[i];
-                b.label.text = JobName[i] + "  ·  " + SkillName[sk] + (i == job ? "   (지난번 직업)" : "") + "\n" + JobDesc[i];
+                b.label.text = JobName[i] + "  ·  " + SkillName[sk] + (i == job ? "   (선택됨)" : "") + "\n" + JobDesc[i];
                 b.bg.color = Color.Lerp(Hex("#262b44"), SkillColor[sk], i == job ? 0.55f : 0.3f);
             }
         }
@@ -1520,8 +1522,8 @@ namespace Survivor
         {
             job = i;
             SaveMeta();
-            StartRun();
-            ShowBanner(StageName(stage) + "  /  " + JobName[job], StageColor(stage));
+            Play(sndPickup, 0.5f);
+            ShowTitle();   // 직업을 고르면 시작 화면으로 돌아가요
         }
 
         void BuildTree()
@@ -1659,10 +1661,11 @@ namespace Survivor
             playerModel = MakeModel("Hero", player);
             titleBest.text = "클리어한 스테이지 " + stageCleared + " / " + StageCount;
             titleGold.text = "보유 골드 " + bankGold;
+            if (titleJobBtn != null) titleJobBtn.label.text = "직업: " + JobName[job] + "  (바꾸기)";
             SetState(State.Title);
         }
 
-        UIButton treeResetBtn;
+        UIButton treeResetBtn, titleJobBtn;
         bool resetArmed;
 
         // 스킬 트리 초기화: 쓴 골드를 전부 돌려받아요 (실수 방지로 두 번 눌러야 해요)
