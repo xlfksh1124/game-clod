@@ -148,7 +148,8 @@ namespace Survivor
             "막을 때 주변 적에게 큰 피해를 주고 밀쳐내요",
             "검 6자루가 빠르게 날며 지나가는 길의 모든 적을 찔러요",
         };
-        bool Trait(int skill) => skillLv[skill] >= SkillMax;
+        static bool IsPassive(int skill) => skill >= 4 && skill <= 8;   // 패시브(힘의 반지~자석 목걸이)는 5레벨이 끝, 특성 없음
+        bool Trait(int skill) => !IsPassive(skill) && skillLv[skill] >= SkillMax;
         static bool IsAttackSkill(int i) => i <= 3 || i == 9 || i == 11;
         const int SkillMax = 5;
 
@@ -2253,7 +2254,7 @@ namespace Survivor
                 }
                 cardIcon[k].color = SkillColor[pick];
                 cardTitle[k].text = SkillName[pick];
-                bool trait = skillLv[pick] == SkillMax - 1;
+                bool trait = skillLv[pick] == SkillMax - 1 && !IsPassive(pick);
                 if (trait) cardTitle[k].text = SkillName[pick] + " ★ " + TraitName[pick];
                 cardDesc[k].text = skillLv[pick] == 0 ? SkillDesc[pick] : trait ? TraitDesc[pick] : UpgradeDesc(pick, skillLv[pick] + 1);
                 cardLv[k].text = skillLv[pick] == 0 ? "new!" : trait ? "특성!" : "Lv." + skillLv[pick] + " → " + (skillLv[pick] + 1);
@@ -2310,7 +2311,7 @@ namespace Survivor
             else
             {
                 skillLv[s]++;
-                bool trait = skillLv[s] == SkillMax;
+                bool trait = skillLv[s] == SkillMax && !IsPassive(s);
                 switch (s)
                 {
                     case 4: if (!trait) dmgMul += 0.15f; break;               // 특성: 광전사 (DamageEnemy에서)
