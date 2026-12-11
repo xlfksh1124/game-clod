@@ -148,6 +148,7 @@ namespace Survivor
             "막을 때 주변 적에게 큰 피해를 주고 밀쳐내요",
             "검 6자루가 빠르게 날며 지나가는 길의 모든 적을 찔러요",
         };
+        static int SkillMaxOf(int skill) => skill == 5 ? 3 : SkillMax;   // 시간의 모래(쿨타임 감소)는 3레벨까지
         static bool IsPassive(int skill) => skill >= 4 && skill <= 8;   // 패시브(힘의 반지~자석 목걸이)는 5레벨이 끝, 특성 없음
         bool Trait(int skill) => !IsPassive(skill) && skillLv[skill] >= SkillMax;
         static bool IsAttackSkill(int i) => i <= 3 || i == 9 || i == 11;
@@ -2218,7 +2219,7 @@ namespace Survivor
         {
             var pool = new List<int>();
             for (int i = 0; i < SkillName.Length; i++)
-                if (skillLv[i] < SkillMax) pool.Add(i);
+                if (skillLv[i] < SkillMaxOf(i)) pool.Add(i);
             for (int k = 0; k < 3; k++)
             {
                 int pick = -1;
