@@ -205,8 +205,8 @@ namespace Survivor
         static readonly string[] TreeColName = { "공격", "방어", "유틸" };
         static readonly Color[] TreeColColor = { Hex("#e43b44"), Hex("#41a6f6"), Hex("#38b764") };
 
-        enum State { Title, Tree, Stage, Gacha, Playing, LevelUp, Paused, GameOver }
-        bool MenuState() => state == State.Title || state == State.Tree || state == State.Stage || state == State.Gacha;
+        enum State { Title, Tree, Stage, Gacha, Job, Playing, LevelUp, Paused, GameOver }
+        bool MenuState() => state == State.Title || state == State.Tree || state == State.Stage || state == State.Gacha || state == State.Job;
         State state = State.Title;
 
         // ===================== 상태 =====================
@@ -623,6 +623,7 @@ namespace Survivor
             stageCleared = PlayerPrefs.GetInt("DS.cleared", 0);
             for (int i = 0; i < 3; i++) stageBest[i] = PlayerPrefs.GetFloat("DS.sbest." + i, 0f);
             stage = Mathf.Clamp(PlayerPrefs.GetInt("DS.stage", 0), 0, Mathf.Min(2, stageCleared));
+            job = Mathf.Clamp(PlayerPrefs.GetInt("DS.job", 0), 0, JobName.Length - 1);
             for (int i = 0; i < treeLv.Length; i++) treeLv[i] = PlayerPrefs.GetInt("DS.tree." + i, 0);
             for (int i = 0; i < owned.Length; i++) owned[i] = PlayerPrefs.GetInt("DS.own." + i, -1);
             for (int i = 0; i < 3; i++) equipSel[i] = PlayerPrefs.GetInt("DS.eq." + i, -1);
@@ -634,6 +635,7 @@ namespace Survivor
             PlayerPrefs.SetFloat("DS.best", bestTime);
             PlayerPrefs.SetInt("DS.cleared", stageCleared);
             PlayerPrefs.SetInt("DS.stage", stage);
+            PlayerPrefs.SetInt("DS.job", job);
             for (int i = 0; i < 3; i++) PlayerPrefs.SetFloat("DS.sbest." + i, stageBest[i]);
             for (int i = 0; i < treeLv.Length; i++) PlayerPrefs.SetInt("DS.tree." + i, treeLv[i]);
             for (int i = 0; i < owned.Length; i++) PlayerPrefs.SetInt("DS.own." + i, owned[i]);
@@ -667,6 +669,7 @@ namespace Survivor
             BuildTree();
             BuildStageSelect();
             BuildGacha();
+            BuildJobSelect();
             BuildHud();
             BuildLevelUp();
             BuildPause();
@@ -1049,8 +1052,60 @@ namespace Survivor
             if (!StageOpen(i)) { stageInfo.text = i + " 스테이지를 먼저 깨야 열려요"; Play(sndHurt, 0.3f); return; }
             stage = i;
             SaveMeta();
+            ShowJobSelect();   // 스테이지 다음엔 직업 고르기
+        }
+
+        // ===================== 직업 =====================
+        static readonly string[] JobName = { "궁수", "칼날 무희", "화염 마법사", "뇌전 마법사", "연금술사", "검객" };
+        static readonly int[] JobSkill = { 0, 1, 2, 3, 9, 11 };   // 처음에 배우는 전투 기술
+        static readonly string[] JobDesc =
+        {
+            "멀리서 마법 화살을 쏴요. 처음이라면 추천!",
+            "몸 주위를 도는 칼날로 가까운 적을 베요",
+            "화염구를 던져 몰려든 적을 한꺼번에 태워요",
+            "가까운 적에게 번개를 내리꽂아요",
+            "독 포션으로 바닥에 독 웅덩이를 깔아요",
+            "떠다니는 검이 적을 쫓아가 베고 돌아와요",
+        };
+        int job;
+        GameObject jobScreen;
+        readonly UIButton[] jobBtn = new UIButton[6];
+
+        void BuildJobSelect()
+        {
+            jobScreen = Group("JobSelect", uiRoot).gameObject;
+            var t = jobScreen.transform;
+            Box(t, Vector2.zero, new Vector2(40f, 40f), new Color(0.05f, 0.06f, 0.1f, 0.8f), 0);
+            Text(t, "직업 선택", new Vector2(0f, 6.4f), 0.8f, Hex("#ffcd75"), TextAnchor.MiddleCenter, 5);
+            Text(t, "직업에 따라 처음 배우는 전투 기술이 달라요", new Vector2(0f, 5.5f), 0.26f, Hex("#94b0c2"), TextAnchor.MiddleCenter, 5);
+            for (int k = 0; k < 6; k++)
+            {
+                int i = k;
+                float y = 4.1f - i * 1.55f;
+                jobBtn[i] = Button(t, new Vector2(0f, y), new Vector2(8.4f, 1.35f), Hex("#262b44"), "", 0.26f, () => PickJob(i), 10);
+            }
+            Button(t, new Vector2(0f, -6.6f), new Vector2(4.4f, 1.0f), Hex("#566c86"), "돌아가기", 0.42f, ShowStageSelect);
+            jobScreen.SetActive(false);
+        }
+
+        void ShowJobSelect()
+        {
+            SetState(State.Job);
+            for (int i = 0; i < JobName.Length; i++)
+            {
+                var b = jobBtn[i];
+                int sk = JobSkill[i];
+                b.label.text = JobName[i] + "  ·  " + SkillName[sk] + (i == job ? "   (지난번 직업)" : "") + "\n" + JobDesc[i];
+                b.bg.color = Color.Lerp(Hex("#262b44"), SkillColor[sk], i == job ? 0.55f : 0.3f);
+            }
+        }
+
+        void PickJob(int i)
+        {
+            job = i;
+            SaveMeta();
             StartRun();
-            ShowBanner((i + 1) + " 스테이지 - " + StageName[i], StageColor[i] == Hex("#5d275d") ? Hex("#c08fff") : StageColor[i]);
+            ShowBanner((stage + 1) + " 스테이지 - " + StageName[stage] + "  /  " + JobName[job], StageColor[stage] == Hex("#5d275d") ? Hex("#c08fff") : StageColor[stage]);
         }
 
         void BuildTree()
@@ -1171,6 +1226,7 @@ namespace Survivor
             treeScreen.SetActive(s == State.Tree);
             stageScreen.SetActive(s == State.Stage);
             gachaScreen.SetActive(s == State.Gacha);
+            jobScreen.SetActive(s == State.Job);
             hud.SetActive(s == State.Playing || s == State.LevelUp || s == State.Paused || s == State.GameOver);
             levelScreen.SetActive(s == State.LevelUp);
             pauseScreen.SetActive(s == State.Paused);
@@ -1318,7 +1374,7 @@ namespace Survivor
             Array.Clear(setTimer, 0, setTimer.Length);
             bladePulse = 0f;
             traitPickSkill = -1;
-            skillLv[0] = 1; // 시작 무기: 마법 화살
+            skillLv[JobSkill[job]] = 1; // 직업마다 시작 전투 기술이 달라요
             level = 1;
             xp = 0f;
             xpNeed = 5f;
