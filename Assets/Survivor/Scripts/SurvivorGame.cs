@@ -22,7 +22,7 @@ namespace Survivor
         const float ArenaHalf = 38f;          // 맵 크기 (가운데에서 끝까지)
         const float BaseMoveSpeed = 5.5f;
         const float BaseMaxHp = 100f;
-        const float BaseMagnet = 2.5f;
+        const float BaseMagnet = 3.5f;
         const int MaxEnemies = 220;
         const float BossEvery = 120f;         // 2분마다 보스
         const float ModelYaw = 0f;            // 블렌더 모델이 뒤를 보고 있으면 180으로 바꾸세요
@@ -54,9 +54,9 @@ namespace Survivor
 
         // 적 종류: 슬라임, 박쥐, 고블린, 해골, 해골 왕(보스)
         static readonly string[] EnemyModel = { "Slime", "Bat", "Goblin", "Skeleton", "SkeletonKing" };
-        static readonly float[] EnemyHp = { 14, 9, 28, 55, 2200 };
+        static readonly float[] EnemyHp = { 12, 8, 26, 50, 2000 };
         static readonly float[] EnemySpeed = { 2.2f, 4.3f, 3.0f, 2.3f, 2.7f };
-        static readonly float[] EnemyDmg = { 6, 5, 9, 14, 25 };
+        static readonly float[] EnemyDmg = { 4, 4, 7, 11, 22 };
         static readonly float[] EnemyXp = { 1, 1, 2, 3, 40 };
         static readonly float[] EnemyRadius = { 0.55f, 0.45f, 0.5f, 0.5f, 1.4f };
 
@@ -962,8 +962,8 @@ namespace Survivor
             spawnTimer -= dt;
             if (spawnTimer > 0f) return;
             float k = Mathf.Clamp01(runTime / WinTime);
-            spawnTimer = Mathf.Lerp(0.9f, 0.16f, k);
-            int count = 1 + (int)(runTime / 100f);
+            spawnTimer = Mathf.Lerp(1.5f, 0.18f, k * k * 0.6f + k * 0.4f); // 처음엔 천천히, 갈수록 빠르게
+            int count = 1 + (int)(runTime / 120f);
             for (int i = 0; i < count && enemies.Count < MaxEnemies; i++)
             {
                 int kind;
@@ -982,7 +982,7 @@ namespace Survivor
             Vector3 p = player.position + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * UnityEngine.Random.Range(15f, 19f);
             p.x = Mathf.Clamp(p.x, -ArenaHalf, ArenaHalf);
             p.z = Mathf.Clamp(p.z, -ArenaHalf, ArenaHalf);
-            float scale = 1f + runTime / 50f; // 시간이 지날수록 단단해져요
+            float scale = 1f + runTime / 60f; // 시간이 지날수록 단단해져요
             var tr = new GameObject("Enemy").transform;
             tr.position = p;
             var e = new Enemy
@@ -1056,7 +1056,7 @@ namespace Survivor
             float d = dmg * dmgTaken;
             hp -= d;
             hurtFlash = 0.25f;
-            invuln = 0.35f;
+            invuln = 0.6f;
             Play(sndHurt, 0.5f);
             SpawnFloater(player.position + Vector3.up * 2.2f, "-" + Mathf.CeilToInt(d), Hex("#ff6b6b"), 0.45f);
             if (hp <= 0f)
@@ -1120,10 +1120,10 @@ namespace Survivor
                 arrowTimer -= dt;
                 if (arrowTimer <= 0f)
                 {
-                    var target = Nearest(player.position, 14f);
+                    var target = Nearest(player.position, 16f);
                     if (target != null)
                     {
-                        arrowTimer = 0.85f * cdMul;
+                        arrowTimer = 0.7f * cdMul;
                         int shots = 1 + (lv >= 2 ? 1 : 0) + (lv >= 4 ? 1 : 0);
                         Vector3 baseDir = target.tr.position - player.position;
                         baseDir.y = 0f;
@@ -1131,7 +1131,7 @@ namespace Survivor
                         for (int s = 0; s < shots; s++)
                         {
                             float spread = (s - (shots - 1) / 2f) * 12f;
-                            FireArrow(Quaternion.Euler(0f, spread, 0f) * baseDir, 9f + 4f * lv, lv >= 5 ? 2 : lv >= 3 ? 1 : 0);
+                            FireArrow(Quaternion.Euler(0f, spread, 0f) * baseDir, 10f + 5f * lv, lv >= 5 ? 2 : lv >= 3 ? 1 : 0);
                         }
                         Play(sndShoot, 0.25f);
                     }
