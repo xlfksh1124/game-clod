@@ -1305,7 +1305,7 @@ namespace Survivor
                 float dist = d.magnitude;
                 if (!g.pulled && dist < magnet) g.pulled = true;
                 if (!g.pulled && dist < magnet * 2.5f) g.tr.position += d.normalized * 0.6f * dt; // 멀리 있는 보석도 천천히 다가옴
-                if (g.pulled) g.tr.position += d.normalized * Mathf.Min(dist, (10f + (magnet - dist) * 3f) * dt);
+                if (g.pulled) g.tr.position += d.normalized * Mathf.Min(dist, Mathf.Max(12f, 10f + (magnet - dist) * 3f) * dt);
                 if (g.coin) g.tr.Rotate(0f, 0f, 180f * dt, Space.Self);
                 else g.tr.rotation = Quaternion.Euler(45f, runTime * 120f, 45f);
                 if (dist < 0.6f)
