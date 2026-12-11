@@ -68,7 +68,7 @@ namespace Survivor
         }
 
         class Bullet { public Transform tr; public Vector3 dir; public float life, dmg, speed; public int pierce; public bool boom; public HashSet<Enemy> hit = new HashSet<Enemy>(); }
-        class Pickup { public Transform tr; public float value; public bool coin; public bool pulled; public bool field; }
+        class Pickup { public Transform tr; public float value; public bool coin; public bool pulled; public bool field; public Transform halo; public int tier; }
         class Floater { public TextMesh tm; public float life, maxLife; public Vector3 vel; public Color col; }
         class Fx { public Transform tr; public float life, maxLife; public Vector3 from, to; }
         class Fireball { public Transform tr; public Vector3 start, target; public float t, dmg, radius; }
@@ -1739,7 +1739,7 @@ namespace Survivor
             enemies.Clear();
             foreach (var b in bullets) Destroy(b.tr.gameObject);
             bullets.Clear();
-            foreach (var p in pickups) Destroy(p.tr.gameObject);
+            foreach (var p in pickups) { Destroy(p.tr.gameObject); if (p.halo != null) Destroy(p.halo.gameObject); }
             pickups.Clear();
             foreach (var f in floaters) Destroy(f.tm.gameObject);
             floaters.Clear();
@@ -3019,7 +3019,7 @@ namespace Survivor
         // 경험치 구슬 등급: 파랑(작음) < 노랑 < 핑크(큼)
         static readonly float[] GemXp = { 1f, 5f, 20f };
         static readonly Color[] GemCol = { Hex("#41a6f6"), Hex("#f7e26b"), Hex("#ff6b8b") };
-        static readonly float[] GemSize = { 0.26f, 0.34f, 0.45f };
+        static readonly float[] GemSize = { 0.16f, 0.21f, 0.28f };   // 작게
         static int GemTier(float value) => value >= 10f ? 2 : value >= 3f ? 1 : 0;
 
         Pickup SpawnPickup(Vector3 p, float value, bool coin)
@@ -3029,7 +3029,24 @@ namespace Survivor
                 ? Prim(PrimitiveType.Cylinder, null, p + Vector3.up * 0.3f, new Vector3(0.38f, 0.04f, 0.38f), Hex("#ffcd75")).transform
                 : Prim(PrimitiveType.Cube, null, p + Vector3.up * 0.3f, Vector3.one * GemSize[tier], GemCol[tier]).transform;
             if (coin) tr.rotation = Quaternion.Euler(90f, 0f, 0f);
-            var pk = new Pickup { tr = tr, value = value, coin = coin };
+            Transform halo = null;
+            if (!coin)
+            {
+                // 네온처럼: 스스로 빛나는 재질 + 주위의 은은한 빛 번짐
+                var r = tr.GetComponent<Renderer>();
+                r.sharedMaterial = GemMat(tier);
+                r.shadowCastingMode = ShadowCastingMode.Off;
+                var hg = new GameObject("GemGlow");
+                halo = hg.transform;
+                halo.position = tr.position;
+                var sr = hg.AddComponent<SpriteRenderer>();
+                sr.sprite = GlowSprite;
+                Color hc = GemCol[tier];
+                hc.a = 0.55f;
+                sr.color = hc;
+                halo.localScale = Vector3.one * (GemSize[tier] * 4.2f);
+            }
+            var pk = new Pickup { tr = tr, value = value, coin = coin, halo = halo, tier = tier };
             pickups.Add(pk);
             return pk;
         }
@@ -3064,7 +3081,20 @@ namespace Survivor
                 if (!g.pulled && magnet > 0f && dist < magnet * 2.5f) g.tr.position += d.normalized * 0.6f * dt; // 멀리 있는 보석도 천천히 다가옴
                 if (g.pulled) g.tr.position += d.normalized * Mathf.Min(dist, Mathf.Max(12f, 10f + (magnet - dist) * 3f) * dt);
                 if (g.coin) g.tr.Rotate(0f, 0f, 180f * dt, Space.Self);
-                else g.tr.rotation = Quaternion.Euler(45f, runTime * 120f, 45f);
+                else
+                {
+                    g.tr.rotation = Quaternion.Euler(45f, runTime * 120f, 45f);
+                    var gp = g.tr.position;
+                    gp.y = 0.35f + 0.08f * Mathf.Sin(runTime * 4f + i);   // 둥실둥실
+                    g.tr.position = gp;
+                    if (g.halo != null)
+                    {
+                        g.halo.position = gp;
+                        g.halo.rotation = cam.transform.rotation;      // 늘 카메라를 보게
+                        float pulse = 1f + 0.18f * Mathf.Sin(runTime * 6f + i * 1.3f);
+                        g.halo.localScale = Vector3.one * (GemSize[g.tier] * 4.2f * pulse);
+                    }
+                }
                 if (dist < 0.8f)
                 {
                     if (g.coin)
@@ -3079,6 +3109,7 @@ namespace Survivor
                         Play(sndPickup, 0.18f);
                     }
                     Destroy(g.tr.gameObject);
+                    if (g.halo != null) Destroy(g.halo.gameObject);
                     pickups.RemoveAt(i);
                 }
             }
@@ -3376,6 +3407,38 @@ namespace Survivor
             t.SetPixels32(px);
             t.Apply();
             return Sprite.Create(t, new Rect(0, 0, 4, 4), pivot, 4);
+        }
+
+        static Sprite glow;
+        static Sprite GlowSprite
+        {
+            get
+            {
+                if (glow != null) return glow;
+                const int n = 64;
+                var t = new Texture2D(n, n, TextureFormat.RGBA32, false);
+                var px = new Color32[n * n];
+                for (int y = 0; y < n; y++)
+                    for (int x = 0; x < n; x++)
+                    {
+                        float dx = (x + 0.5f) / n * 2f - 1f, dy = (y + 0.5f) / n * 2f - 1f;
+                        float r = Mathf.Sqrt(dx * dx + dy * dy);
+                        float a = Mathf.Clamp01(1f - r);
+                        a = a * a;
+                        px[y * n + x] = new Color32(255, 255, 255, (byte)(a * 255));
+                    }
+                t.SetPixels32(px);
+                t.Apply();
+                glow = Sprite.Create(t, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), n);
+                return glow;
+            }
+        }
+
+        readonly Material[] gemMats = new Material[3];
+        Material GemMat(int tier)
+        {
+            if (gemMats[tier] == null) gemMats[tier] = GlowMat(Color.Lerp(GemCol[tier], Color.white, 0.25f), 2.5f);
+            return gemMats[tier];
         }
 
         static Sprite CircleSprite
