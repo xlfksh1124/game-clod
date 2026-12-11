@@ -880,7 +880,7 @@ namespace Survivor
             Box(t, Vector2.zero, new Vector2(40f, 40f), new Color(0f, 0f, 0f, 0.78f), 50);
             overTitle = Text(t, "", new Vector2(0f, 4.6f), 0.95f, Color.white, TextAnchor.MiddleCenter, 55);
             overStats = Text(t, "", new Vector2(0f, 2.2f), 0.38f, Hex("#c0cbdc"), TextAnchor.MiddleCenter, 55);
-            reviveBtn = Button(t, new Vector2(0f, -0.6f), new Vector2(5.2f, 1.0f), Hex("#ff6b8b"), "부활하기 (레벨업 3번 + 3초 무적)", 0.34f, Revive, 56);
+            reviveBtn = Button(t, new Vector2(0f, -0.6f), new Vector2(7.4f, 1.0f), Hex("#ff6b8b"), "부활하기 (레벨업 3번 + 3초 무적)", 0.34f, Revive, 56);
             Button(t, new Vector2(0f, -2.0f), new Vector2(5.2f, 1.0f), Hex("#38b764"), "다시 하기", 0.42f, StartRun, 56);
             Button(t, new Vector2(0f, -3.4f), new Vector2(5.2f, 1.0f), Hex("#566c86"), "타이틀로", 0.42f, ShowTitle, 56);
             overScreen.SetActive(false);
