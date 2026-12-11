@@ -1724,6 +1724,7 @@ namespace Survivor
             if (e.hp <= 0f) return;
             bool crit = UnityEngine.Random.value < critChance;
             float d = dmg * dmgMul * (crit ? 2f : 1f) * (Trait(4) && hp <= maxHp * 0.5f ? 1.5f : 1f);
+            if (e.kind == 5 && e.hp <= e.maxHp * 0.5f) d *= 0.75f;   // 빨간 해골왕: 체력 절반 이하면 받는 피해 25% 감소
             e.hp -= d;
             e.punch = 1f;
             e.flash = 0.09f; // 맞으면 몸이 하얗게 번쩍
