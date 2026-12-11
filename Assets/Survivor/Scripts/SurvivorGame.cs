@@ -228,51 +228,141 @@ namespace Survivor
             RenderSettings.ambientLight = Hex("#6a7590");
         }
 
+        // ---------- 분위기: 시간이 지날수록 낮 → 노을 → 밤 ----------
+        Light sunLight;
+        readonly List<Transform> fireflies = new List<Transform>();
+        readonly List<Vector3> fireflyHome = new List<Vector3>();
+        static readonly Color[] SkyCol = { Hex("#8fc9d9"), Hex("#e8a77a"), Hex("#2b2f55"), Hex("#141629") };
+        static readonly Color[] FogCol = { Hex("#9fd3c7"), Hex("#d9937a"), Hex("#30365e"), Hex("#161a30") };
+        static readonly Color[] SunCol = { Hex("#fff4e0"), Hex("#ffb070"), Hex("#8a9bff"), Hex("#6070c0") };
+        static readonly Color[] AmbCol = { Hex("#7d8fa0"), Hex("#8a6f7a"), Hex("#555b8f"), Hex("#424a7c") };
+        static readonly float[] SunPow = { 1.2f, 1.05f, 0.7f, 0.55f };
+
+        void ApplyAtmosphere(float t01)
+        {
+            float f = Mathf.Clamp01(t01) * 3f;
+            int i = Mathf.Min(2, Mathf.FloorToInt(f));
+            float k = Mathf.SmoothStep(0f, 1f, f - i);
+            Color fog = Color.Lerp(FogCol[i], FogCol[i + 1], k);
+            cam.backgroundColor = Color.Lerp(SkyCol[i], SkyCol[i + 1], k);
+            RenderSettings.fogColor = fog;
+            RenderSettings.ambientLight = Color.Lerp(AmbCol[i], AmbCol[i + 1], k);
+            if (sunLight != null)
+            {
+                sunLight.color = Color.Lerp(SunCol[i], SunCol[i + 1], k);
+                sunLight.intensity = Mathf.Lerp(SunPow[i], SunPow[i + 1], k);
+                sunLight.transform.rotation = Quaternion.Euler(Mathf.Lerp(55f, 25f, t01), -35f + 40f * t01, 0f);
+            }
+            float glow = Mathf.Clamp01((t01 - 0.25f) * 2f);   // 어두워질수록 반딧불이 밝아져요
+            foreach (var ff in fireflies) ff.localScale = Vector3.one * (0.06f + 0.1f * glow);
+        }
+
+        void UpdateFireflies(float time)
+        {
+            for (int i = 0; i < fireflies.Count; i++)
+            {
+                Vector3 h = fireflyHome[i];
+                fireflies[i].position = h + new Vector3(Mathf.Sin(time * 0.7f + i) * 1.2f, Mathf.Sin(time * 1.3f + i * 2.1f) * 0.4f, Mathf.Cos(time * 0.6f + i * 1.7f) * 1.2f);
+            }
+        }
+
+        Transform Deco(string name, Transform parent, Vector3 pos, float scale, float yaw)
+        {
+            var t = MakeModel(name, parent);
+            t.localPosition = pos;
+            t.localScale = Vector3.one * scale;
+            t.localRotation = Quaternion.Euler(0f, yaw, 0f);
+            return t;
+        }
+
         void BuildWorld()
         {
             var world = new GameObject("World").transform;
-            // 바닥: 체크 무늬 풀밭
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogStartDistance = 22f;
+            RenderSettings.fogEndDistance = 60f;
+
+            // 바닥: 넓은 풀밭 + 얼룩덜룩한 풀 색 조각
             var ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
             ground.name = "Ground";
             ground.transform.SetParent(world);
-            ground.transform.localScale = new Vector3(ArenaHalf * 0.22f, 1f, ArenaHalf * 0.22f);
+            ground.transform.localScale = new Vector3(ArenaHalf * 0.4f, 1f, ArenaHalf * 0.4f);
             ground.GetComponent<Renderer>().sharedMaterial = Mat(Hex("#3f7d3a"));
             Destroy(ground.GetComponent<Collider>());
             var rnd = new System.Random(3);
-            for (int x = -9; x <= 9; x++)
-                for (int z = -9; z <= 9; z++)
+            Color[] grassShades = { Hex("#468a40"), Hex("#4c9444"), Hex("#3b7536"), Hex("#56a04a"), Hex("#427f3b") };
+            for (int x = -10; x <= 10; x++)
+                for (int z = -10; z <= 10; z++)
                 {
-                    if ((x + z) % 2 != 0) continue;
-                    var tile = Prim(PrimitiveType.Cube, world, new Vector3(x * 4.4f, 0.005f, z * 4.4f), new Vector3(4.4f, 0.01f, 4.4f), Hex("#468a40"));
+                    float n = Mathf.PerlinNoise(x * 0.23f + 5f, z * 0.23f + 9f);
+                    var col = grassShades[Mathf.Clamp(Mathf.FloorToInt(n * grassShades.Length), 0, grassShades.Length - 1)];
+                    var tile = Prim(PrimitiveType.Cube, world, new Vector3(x * 4f, 0.005f, z * 4f), new Vector3(4.02f, 0.01f, 4.02f), col);
                     tile.name = "Tile";
+                    tile.transform.localRotation = Quaternion.Euler(0f, 0f, 0f);
                     tile.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
                 }
-            // 나무와 바위
-            for (int i = 0; i < 70; i++)
+            // 흙길 (가운데에서 바깥으로 구불구불)
+            for (int i = 0; i < 40; i++)
             {
-                var p = new Vector3((float)rnd.NextDouble() * 76f - 38f, 0f, (float)rnd.NextDouble() * 76f - 38f);
-                if (p.magnitude < 6f) continue;
-                if (rnd.NextDouble() < 0.6)
+                float d = i * 1.1f;
+                var pth = Prim(PrimitiveType.Cylinder, world, new Vector3(Mathf.Sin(d * 0.15f) * 4f + d * 0.3f, 0.015f, d - 4f), new Vector3(2.2f, 0.01f, 2.2f), Hex("#8a6f4f"));
+                pth.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+            }
+
+            float Rand(float lo, float hi) => lo + (float)rnd.NextDouble() * (hi - lo);
+            Vector3 RandIn(float r) => new Vector3(Rand(-r, r), 0f, Rand(-r, r));
+
+            // 맵 안: 드문드문 나무, 바위, 덤불, 그루터기, 폐허 (가운데는 비워 둬요)
+            string[] bigDeco = { "TreeRound", "TreeRound", "TreePine", "TreeDead", "Rock", "RockBig", "Bush", "Bush", "Stump", "Log", "Ruin" };
+            for (int i = 0; i < 60; i++)
+            {
+                var p = RandIn(ArenaHalf - 2f);
+                if (p.magnitude < 7f) continue;
+                string n = bigDeco[rnd.Next(bigDeco.Length)];
+                Deco(n, world, p, Rand(0.8f, 1.3f), Rand(0f, 360f));
+            }
+            // 바닥 장식: 풀, 꽃, 버섯 (그림자 없이 가볍게)
+            string[] small = { "Grass", "Grass", "Grass", "Flowers", "Mushrooms" };
+            for (int i = 0; i < 160; i++)
+            {
+                var t = Deco(small[rnd.Next(small.Length)], world, RandIn(ArenaHalf), Rand(0.8f, 1.4f), Rand(0f, 360f));
+                foreach (var r in t.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = ShadowCastingMode.Off;
+            }
+            // 맵 바깥: 빽빽한 숲 벽 (울타리 대신)
+            for (int ring = 0; ring < 3; ring++)
+            {
+                float dist = ArenaHalf + 2.5f + ring * 3.5f;
+                int count = 46 + ring * 6;
+                for (int i = 0; i < count; i++)
                 {
-                    float s = 0.8f + (float)rnd.NextDouble() * 0.7f;
-                    Prim(PrimitiveType.Cylinder, world, p + Vector3.up * 0.6f * s, new Vector3(0.35f, 0.6f, 0.35f) * s, Hex("#6b4a3a"));
-                    Prim(PrimitiveType.Sphere, world, p + Vector3.up * 1.7f * s, new Vector3(1.7f, 1.5f, 1.7f) * s, Hex("#257179"));
-                    Prim(PrimitiveType.Sphere, world, p + new Vector3(0.3f, 2.3f, 0.2f) * s, new Vector3(1.1f, 1f, 1.1f) * s, Hex("#38b764"));
-                }
-                else
-                {
-                    float s = 0.5f + (float)rnd.NextDouble() * 0.8f;
-                    var rock = Prim(PrimitiveType.Cube, world, p + Vector3.up * 0.3f * s, new Vector3(1.2f, 0.7f, 1f) * s, Hex("#94b0c2"));
-                    rock.transform.rotation = Quaternion.Euler(0f, (float)rnd.NextDouble() * 90f, 8f);
+                    float side = i / (float)count * 4f;
+                    int sIdx = Mathf.FloorToInt(side);
+                    float u = (side - sIdx) * 2f - 1f;
+                    float along = u * dist + Rand(-1.2f, 1.2f);
+                    Vector3 p = sIdx == 0 ? new Vector3(along, 0f, dist) : sIdx == 1 ? new Vector3(dist, 0f, -along)
+                              : sIdx == 2 ? new Vector3(-along, 0f, -dist) : new Vector3(-dist, 0f, along);
+                    p += new Vector3(Rand(-1f, 1f), 0f, Rand(-1f, 1f));
+                    Deco(rnd.NextDouble() < 0.55 ? "TreePine" : "TreeRound", world, p, Rand(1.2f, 1.9f), Rand(0f, 360f));
                 }
             }
-            // 울타리
-            for (int i = -19; i <= 19; i++)
+            // 반딧불
+            var ffMat = new Material(litShader) { color = Hex("#fff3a0") };
+            ffMat.EnableKeyword("_EMISSION");
+            ffMat.SetColor("_EmissionColor", Hex("#ffe066") * 3f);
+            for (int i = 0; i < 40; i++)
             {
-                float k = i * 2f;
-                foreach (var p in new[] { new Vector3(k, 0.5f, ArenaHalf + 1f), new Vector3(k, 0.5f, -ArenaHalf - 1f), new Vector3(ArenaHalf + 1f, 0.5f, k), new Vector3(-ArenaHalf - 1f, 0.5f, k) })
-                    Prim(PrimitiveType.Cube, world, p, new Vector3(0.4f, 1f, 0.4f), Hex("#6b4a3a"));
+                var ff = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                Destroy(ff.GetComponent<Collider>());
+                ff.transform.SetParent(world);
+                ff.GetComponent<Renderer>().sharedMaterial = ffMat;
+                ff.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+                var home = RandIn(ArenaHalf) + Vector3.up * Rand(0.8f, 2.5f);
+                fireflies.Add(ff.transform);
+                fireflyHome.Add(home);
             }
+            sunLight = FindAnyObjectByType<Light>();
+            ApplyAtmosphere(0f);
         }
 
         GameObject Prim(PrimitiveType type, Transform parent, Vector3 pos, Vector3 scale, Color col)
@@ -346,6 +436,18 @@ namespace Survivor
                     Prim(PrimitiveType.Cube, holder, new Vector3(0.38f, 1.25f, 0), new Vector3(0.3f, 0.08f, 0.12f), Hex("#38b764"));
                     Prim(PrimitiveType.Sphere, holder, new Vector3(-0.12f, 1.2f, 0.24f), Vector3.one * 0.1f, Hex("#ffcd75"));
                     Prim(PrimitiveType.Sphere, holder, new Vector3(0.12f, 1.2f, 0.24f), Vector3.one * 0.1f, Hex("#ffcd75"));
+                    break;
+                case "TreeRound": case "TreePine": case "TreeDead":
+                    Prim(PrimitiveType.Cylinder, holder, new Vector3(0, 0.6f, 0), new Vector3(0.35f, 0.6f, 0.35f), Hex("#6b4a3a"));
+                    Prim(PrimitiveType.Sphere, holder, new Vector3(0, 1.8f, 0), new Vector3(1.7f, 1.5f, 1.7f), Hex("#257179"));
+                    break;
+                case "Rock": case "RockBig": case "Ruin": case "Stump": case "Log":
+                    Prim(PrimitiveType.Cube, holder, new Vector3(0, 0.3f, 0), new Vector3(1.2f, 0.6f, 1f), Hex("#94b0c2"));
+                    break;
+                case "Bush":
+                    Prim(PrimitiveType.Sphere, holder, new Vector3(0, 0.35f, 0), new Vector3(1.1f, 0.8f, 1.1f), Hex("#38b764"));
+                    break;
+                case "Grass": case "Flowers": case "Mushrooms":
                     break;
                 default: // Skeleton, SkeletonKing
                     bool king = name == "SkeletonKing";
@@ -795,6 +897,9 @@ namespace Survivor
                 player.rotation = Quaternion.Euler(0f, Time.time * 30f, 0f);
 
             UpdateEffects(state == State.Playing ? dt : 0f, dt);
+            UpdateFireflies(Time.time);
+            if (state == State.Playing) ApplyAtmosphere(runTime / WinTime);
+            else if (state == State.Title || state == State.Tree) ApplyAtmosphere(0.3f); // 타이틀은 노을빛
             UpdateCamera(dt);
             if (state != State.Title && state != State.Tree) RefreshHud();
             hitSoundCd -= dt;

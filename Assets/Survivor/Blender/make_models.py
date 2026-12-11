@@ -256,6 +256,133 @@ def make_skeleton(name, king):
     finish(name, P)
 
 
+# ================= 환경(숲) 모델 =================
+import random
+
+
+def jitter(o, amount, seed):
+    """로우폴리 느낌이 나게 꼭짓점을 살짝 흔들어요"""
+    rnd = random.Random(seed)
+    for v in o.data.vertices:
+        v.co.x += rnd.uniform(-amount, amount)
+        v.co.y += rnd.uniform(-amount, amount)
+        v.co.z += rnd.uniform(-amount, amount)
+    return o
+
+
+def make_tree_round():
+    P = []
+    P.append(add("cyl", (0, 0, 0.7), (0.38, 0.38, 1.4), "#6b4a3a"))            # 줄기
+    P.append(add("cone", (0, 0, 0.12), (0.7, 0.7, 0.3), "#5a3d30"))            # 뿌리 퍼짐
+    P.append(add("cyl", (0.3, 0, 1.25), (0.14, 0.14, 0.6), "#6b4a3a", rot=(0, math.radians(40), 0)))  # 가지
+    P.append(jitter(add("ico", (0, 0, 2.2), (2.0, 2.0, 1.7), "#257179"), 0.08, 1))
+    P.append(jitter(add("ico", (0.45, -0.3, 2.75), (1.4, 1.4, 1.2), "#2f8f5a"), 0.07, 2))
+    P.append(jitter(add("ico", (-0.5, 0.35, 2.6), (1.2, 1.2, 1.0), "#38b764"), 0.06, 3))
+    P.append(jitter(add("ico", (0.1, 0.1, 3.2), (0.9, 0.9, 0.8), "#4fc76e"), 0.05, 4))
+    finish("TreeRound", P)
+
+
+def make_tree_pine():
+    P = []
+    P.append(add("cyl", (0, 0, 0.5), (0.3, 0.3, 1.0), "#5a3d30"))
+    for i, (z, r) in enumerate(((1.2, 1.9), (2.1, 1.5), (2.9, 1.1), (3.6, 0.7))):
+        P.append(jitter(add("cone", (0, 0, z), (r, r, 1.3), "#1f5f4f" if i % 2 == 0 else "#257161"), 0.05, 10 + i))
+    finish("TreePine", P)
+
+
+def make_tree_dead():
+    P = []
+    P.append(add("cyl", (0, 0, 1.1), (0.32, 0.32, 2.2), "#4a3a35"))
+    for i, (ang, z, tilt) in enumerate(((0, 1.6, 45), (130, 1.9, 50), (240, 1.3, 55), (60, 2.2, 35))):
+        a = math.radians(ang)
+        P.append(add("cyl", (0.35 * math.cos(a), 0.35 * math.sin(a), z), (0.1, 0.1, 0.9), "#4a3a35",
+                     rot=(0, math.radians(tilt), a)))
+    finish("TreeDead", P)
+
+
+def make_rock(name, seed, col, s):
+    P = []
+    rnd = random.Random(seed)
+    P.append(jitter(add("ico", (0, 0, 0.35 * s), (1.3 * s, 1.0 * s, 0.8 * s), col), 0.1 * s, seed))
+    P.append(jitter(add("ico", (0.45 * s, 0.25 * s, 0.22 * s), (0.6 * s, 0.55 * s, 0.45 * s), "#73839b"), 0.06 * s, seed + 1))
+    if rnd.random() < 0.9:
+        P.append(add("sphere", (-0.2 * s, -0.1 * s, 0.68 * s), (0.6 * s, 0.5 * s, 0.12 * s), "#5f9e4f"))  # 이끼
+    finish(name, P)
+
+
+def make_bush():
+    P = []
+    for i, (x, y, z, r) in enumerate(((0, 0, 0.35, 1.0), (0.45, 0.2, 0.3, 0.75), (-0.4, -0.15, 0.28, 0.7), (0.05, -0.35, 0.45, 0.6))):
+        P.append(jitter(add("ico", (x, y, z), (r, r, r * 0.8), "#2f8f5a" if i % 2 else "#38b764"), 0.05, 20 + i))
+    for x, y, z in ((0.3, -0.45, 0.5), (-0.35, -0.4, 0.4), (0.1, 0.1, 0.78)):  # 열매
+        P.append(add("sphere", (x, y, z), (0.12, 0.12, 0.12), "#e43b44"))
+    finish("Bush", P)
+
+
+def make_stump():
+    P = []
+    P.append(add("cyl", (0, 0, 0.25), (0.7, 0.7, 0.5), "#6b4a3a"))
+    P.append(add("cyl", (0, 0, 0.51), (0.6, 0.6, 0.04), "#c2a07a"))
+    P.append(add("torus", (0, 0, 0.53), (0.6, 0.6, 0.3), "#8a6a4f"))
+    for a in (0, 120, 240):
+        r = math.radians(a)
+        P.append(add("cone", (0.4 * math.cos(r), 0.4 * math.sin(r), 0.08), (0.35, 0.35, 0.2), "#5a3d30"))
+    P.append(add("cyl", (0.45, -0.2, 0.62), (0.05, 0.05, 0.16), "#f4f4f4"))      # 작은 버섯
+    P.append(add("sphere", (0.45, -0.2, 0.72), (0.22, 0.22, 0.12), "#e43b44"))
+    finish("Stump", P)
+
+
+def make_mushrooms():
+    P = []
+    for i, (x, y, h, r) in enumerate(((0, 0, 0.45, 0.5), (0.4, 0.25, 0.3, 0.32), (-0.3, 0.3, 0.22, 0.25))):
+        P.append(add("cyl", (x, y, h / 2), (0.14 * r * 2, 0.14 * r * 2, h), "#f4f4f4"))
+        P.append(add("sphere", (x, y, h), (r, r, r * 0.55), "#e43b44" if i != 1 else "#b13e53"))
+        P.append(add("sphere", (x + r * 0.2, y - r * 0.2, h + r * 0.22), (r * 0.18, r * 0.18, r * 0.08), "#f4f4f4"))
+    finish("Mushrooms", P)
+
+
+def make_grass():
+    P = []
+    rnd = random.Random(7)
+    for i in range(9):
+        a = rnd.uniform(0, math.tau)
+        d = rnd.uniform(0, 0.3)
+        P.append(add("cone", (d * math.cos(a), d * math.sin(a), 0.2), (0.12, 0.05, 0.45), "#5fbf55" if i % 2 else "#4f9f45",
+                     rot=(rnd.uniform(-0.3, 0.3), rnd.uniform(-0.3, 0.3), a)))
+    finish("Grass", P)
+
+
+def make_flowers():
+    P = []
+    rnd = random.Random(9)
+    for i, col in enumerate(("#ffcd75", "#f4f4f4", "#41a6f6", "#ef7d57")):
+        x, y = rnd.uniform(-0.35, 0.35), rnd.uniform(-0.35, 0.35)
+        P.append(add("cyl", (x, y, 0.15), (0.03, 0.03, 0.3), "#38b764"))
+        P.append(add("ico", (x, y, 0.32), (0.16, 0.16, 0.08), col))
+        P.append(add("sphere", (x, y, 0.35), (0.06, 0.06, 0.04), "#ffcd75" if col != "#ffcd75" else "#ef7d57"))
+    finish("Flowers", P)
+
+
+def make_log():
+    P = []
+    P.append(add("cyl", (0, 0, 0.28), (0.55, 0.55, 2.2), "#6b4a3a", rot=(0, math.radians(90), 0)))
+    P.append(add("cyl", (1.11, 0, 0.28), (0.45, 0.45, 0.03), "#c2a07a", rot=(0, math.radians(90), 0)))
+    P.append(add("cyl", (-1.11, 0, 0.28), (0.45, 0.45, 0.03), "#c2a07a", rot=(0, math.radians(90), 0)))
+    P.append(add("sphere", (0.2, 0, 0.55), (0.9, 0.5, 0.12), "#5f9e4f"))
+    finish("Log", P)
+
+
+def make_ruin():
+    P = []
+    P.append(add("cube", (0, 0, 0.1), (1.3, 1.3, 0.2), "#73839b"))
+    P.append(add("cube", (0, 0, 1.1), (0.7, 0.7, 1.9), "#94b0c2"))
+    P.append(jitter(add("cube", (0, 0, 2.2), (0.8, 0.8, 0.3), "#73839b"), 0.05, 31))
+    P.append(add("cube", (0.6, 0.5, 0.2), (0.5, 0.4, 0.35), "#94b0c2", rot=(0.2, 0.1, 0.5)))
+    P.append(add("sphere", (-0.2, -0.36, 1.4), (0.5, 0.1, 0.9), "#38b764"))      # 덩굴
+    finish("Ruin", P)
+
+
+
 clear()
 make_hero()
 clear()
@@ -268,4 +395,12 @@ clear()
 make_skeleton("Skeleton", False)
 clear()
 make_skeleton("SkeletonKing", True)
+for fn in (make_tree_round, make_tree_pine, make_tree_dead, make_bush, make_stump,
+           make_mushrooms, make_grass, make_flowers, make_log, make_ruin):
+    clear()
+    fn()
+clear()
+make_rock("Rock", 41, "#94b0c2", 1.0)
+clear()
+make_rock("RockBig", 42, "#8696aa", 1.8)
 print("모든 모델을 저장했어요:", OUT)
