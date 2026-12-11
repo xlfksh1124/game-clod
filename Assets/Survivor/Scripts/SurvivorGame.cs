@@ -1055,6 +1055,13 @@ namespace Survivor
             NextStartLevelUp();
         }
 
+        bool BossHoldsTime()
+        {
+            if (stage != 0) return false;
+            foreach (var e in enemies) if (e.kind == 4 && e.hp > 0f) return true;
+            return false;
+        }
+
         int startLevelUps;
         bool NextStartLevelUp()
         {
@@ -1261,7 +1268,7 @@ namespace Survivor
         // ---------- 전투 ----------
         void UpdateRun(float dt)
         {
-            runTime += dt;
+            if (!BossHoldsTime()) runTime += dt;   // 1스테이지 해골왕이 살아 있는 동안 시간이 멈춰요
             invuln -= dt;
             hurtFlash -= dt;
             hp = Mathf.Min(maxHp, hp + (regen + (Trait(7) ? maxHp * 0.01f : 0f)) * dt);
@@ -2394,6 +2401,7 @@ namespace Survivor
             xpFill.transform.localScale = new Vector3(2f * uiW * Mathf.Clamp01(xp / xpNeed), 0.44f, 1f);
             levelText.text = "Lv." + level;
             timerText.text = FormatTime(runTime);
+            timerText.color = state == State.Playing && BossHoldsTime() ? Hex("#e43b44") : Color.white;   // 시간이 멈추면 빨간 글씨
             killText.text = "처치 " + kills;
             killText.transform.localPosition = new Vector3(-uiW + 0.3f, -0.95f, 0f);
             goldText.text = "골드 " + Mathf.RoundToInt(runGold);
