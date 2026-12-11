@@ -77,6 +77,8 @@ def add(kind, loc, scale, color, rot=(0, 0, 0)):
         bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.5, location=loc, rotation=rot)
     elif kind == "cyl":
         bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.5, depth=1, location=loc, rotation=rot)
+    elif kind == "torus":
+        bpy.ops.mesh.primitive_torus_add(major_segments=12, minor_segments=6, major_radius=0.5, minor_radius=0.08, location=loc, rotation=rot)
     elif kind == "cone":
         bpy.ops.mesh.primitive_cone_add(vertices=8, radius1=0.5, radius2=0, depth=1, location=loc, rotation=rot)
     o = bpy.context.active_object
@@ -144,76 +146,113 @@ def make_hero():
     finish("Hero", P)
 
 
-# ---------------- 슬라임 ----------------
+# ---------------- 슬라임: 물방울 몸, 큰 눈, 벌린 입 ----------------
 def make_slime():
     P = []
-    P.append(add("sphere", (0, 0, 0.38), (1.0, 1.0, 0.78), "#38b764"))
-    P.append(add("sphere", (0, 0, 0.12), (1.06, 1.06, 0.3), "#257179"))
-    P.append(add("sphere", (0.22, -0.2, 0.62), (0.22, 0.12, 0.18), "#a7f070"))  # 빛 반사
-    P.append(add("sphere", (-0.18, -0.42, 0.48), (0.16, 0.08, 0.2), "#1a1c2c"))
-    P.append(add("sphere", (0.18, -0.42, 0.48), (0.16, 0.08, 0.2), "#1a1c2c"))
-    P.append(add("cube", (0, -0.46, 0.3), (0.18, 0.04, 0.05), "#1a1c2c"))
+    body, dark, light = "#38b764", "#257179", "#a7f070"
+    P.append(add("sphere", (0, 0, 0.42), (1.05, 1.05, 0.82), body))           # 몸
+    P.append(add("cone", (0, 0.05, 0.98), (0.42, 0.42, 0.45), body, rot=(math.radians(-8), 0, 0)))  # 물방울 꼭지
+    P.append(add("sphere", (0, 0, 0.1), (1.12, 1.12, 0.24), dark))           # 바닥 그림자
+    for x, y in ((-0.48, -0.22), (0.5, -0.1), (0.1, 0.48)):                  # 흘러내린 방울
+        P.append(add("sphere", (x, y, 0.08), (0.24, 0.24, 0.16), body))
+    P.append(add("sphere", (0.26, -0.25, 0.75), (0.2, 0.12, 0.16), light))   # 빛 반사
+    for sx in (-1, 1):                                                       # 큰 흰 눈 + 검은 눈동자
+        P.append(add("sphere", (0.2 * sx, -0.42, 0.55), (0.26, 0.12, 0.3), "#f4f4f4"))
+        P.append(add("sphere", (0.2 * sx, -0.49, 0.52), (0.13, 0.06, 0.16), "#1a1c2c"))
+        P.append(add("sphere", (0.17 * sx + 0.03, -0.52, 0.58), (0.05, 0.02, 0.05), "#f4f4f4"))
+    P.append(add("sphere", (0, -0.47, 0.3), (0.26, 0.08, 0.14), "#5d275d"))  # 입
     finish("Slime", P)
 
 
-# ---------------- 박쥐 ----------------
+# ---------------- 박쥐: 큰 날개, 빨간 눈, 송곳니 ----------------
 def make_bat():
     P = []
-    P.append(add("sphere", (0, 0, 1.1), (0.55, 0.5, 0.55), "#5d275d"))
-    P.append(add("cone", (-0.16, 0, 1.42), (0.12, 0.12, 0.25), "#5d275d"))
-    P.append(add("cone", (0.16, 0, 1.42), (0.12, 0.12, 0.25), "#5d275d"))
-    P.append(add("cube", (-0.55, 0.05, 1.15), (0.7, 0.36, 0.05), "#333c57", rot=(0, math.radians(-15), 0)))
-    P.append(add("cube", (0.55, 0.05, 1.15), (0.7, 0.36, 0.05), "#333c57", rot=(0, math.radians(15), 0)))
-    P.append(add("sphere", (-0.1, -0.24, 1.16), (0.1, 0.06, 0.1), "#e43b44"))
-    P.append(add("sphere", (0.1, -0.24, 1.16), (0.1, 0.06, 0.1), "#e43b44"))
-    P.append(add("cone", (-0.06, -0.24, 0.98), (0.04, 0.04, 0.1), "#f4f4f4", rot=(math.radians(180), 0, 0)))
-    P.append(add("cone", (0.06, -0.24, 0.98), (0.04, 0.04, 0.1), "#f4f4f4", rot=(math.radians(180), 0, 0)))
+    fur, wing, bone = "#5d275d", "#333c57", "#1a1c2c"
+    P.append(add("sphere", (0, 0, 1.1), (0.56, 0.5, 0.6), fur))              # 몸
+    P.append(add("sphere", (0, -0.06, 1.42), (0.42, 0.38, 0.36), fur))       # 머리
+    for sx in (-1, 1):
+        P.append(add("cone", (0.16 * sx, 0, 1.68), (0.14, 0.1, 0.32), fur, rot=(0, math.radians(12 * sx), 0)))     # 귀
+        P.append(add("cone", (0.16 * sx, -0.02, 1.66), (0.07, 0.05, 0.2), "#b55088", rot=(0, math.radians(12 * sx), 0)))
+        P.append(add("sphere", (0.1 * sx, -0.22, 1.46), (0.1, 0.05, 0.1), "#e43b44"))   # 눈
+        P.append(add("cone", (0.06 * sx, -0.2, 1.28), (0.04, 0.04, 0.1), "#f4f4f4", rot=(math.radians(180), 0, 0)))  # 송곳니
+        # 날개: 뼈대 3개 + 막 3장
+        for i, (ang, ln) in enumerate(((10, 0.95), (-15, 0.85), (-40, 0.7))):
+            a = math.radians(ang)
+            cx = sx * (0.3 + ln * 0.5 * math.cos(a))
+            cz = 1.2 + ln * 0.5 * math.sin(a)
+            P.append(add("cube", (cx, 0.05, cz), (ln, 0.05, 0.05), bone, rot=(0, -a * sx, 0)))
+            P.append(add("cube", (cx, 0.06, cz - 0.12), (ln * 0.95, 0.03, 0.28), wing, rot=(0, -a * sx, 0)))
+        P.append(add("cube", (0.12 * sx, 0, 0.78), (0.05, 0.05, 0.18), bone))   # 발
     finish("Bat", P)
 
 
-# ---------------- 고블린 ----------------
+# ---------------- 고블린: 구부정한 몸, 긴 귀, 나무 몽둥이 ----------------
 def make_goblin():
     P = []
-    skin = "#38b764"
-    P.append(add("cube", (-0.13, 0, 0.22), (0.16, 0.2, 0.44), skin))
-    P.append(add("cube", (0.13, 0, 0.22), (0.16, 0.2, 0.44), skin))
-    P.append(add("cube", (0, 0, 0.6), (0.5, 0.34, 0.44), "#6b4a3a"))           # 옷
-    P.append(add("cube", (-0.33, 0, 0.6), (0.12, 0.12, 0.4), skin))
-    P.append(add("cube", (0.33, 0, 0.6), (0.12, 0.12, 0.4), skin))
-    P.append(add("sphere", (0, 0, 1.08), (0.6, 0.55, 0.55), skin))             # 큰 머리
-    P.append(add("cone", (-0.42, 0, 1.15), (0.14, 0.14, 0.42), skin, rot=(0, math.radians(-80), 0)))  # 귀
-    P.append(add("cone", (0.42, 0, 1.15), (0.14, 0.14, 0.42), skin, rot=(0, math.radians(80), 0)))
-    P.append(add("sphere", (-0.13, -0.25, 1.12), (0.12, 0.06, 0.12), "#ffcd75"))
-    P.append(add("sphere", (0.13, -0.25, 1.12), (0.12, 0.06, 0.12), "#ffcd75"))
-    P.append(add("cone", (0, -0.3, 1.0), (0.1, 0.1, 0.16), "#257179", rot=(math.radians(90), 0, 0)))  # 코
-    P.append(add("cube", (0.36, -0.22, 0.55), (0.05, 0.05, 0.45), "#c0cbdc"))  # 단검
+    skin, dark, cloth, wood = "#38b764", "#257179", "#6b4a3a", "#a0522d"
+    for sx in (-1, 1):
+        P.append(add("cube", (0.13 * sx, 0, 0.18), (0.15, 0.18, 0.36), skin))      # 다리
+        P.append(add("cube", (0.13 * sx, -0.06, 0.04), (0.2, 0.3, 0.08), dark))    # 발
+    P.append(add("cube", (0, 0, 0.42), (0.46, 0.32, 0.22), cloth))               # 허리 천
+    P.append(add("sphere", (0, 0.04, 0.68), (0.56, 0.44, 0.5), skin))           # 배
+    P.append(add("cube", (0, 0.08, 0.7), (0.5, 0.36, 0.3), cloth))              # 조끼
+    P.append(add("sphere", (0, -0.06, 1.12), (0.62, 0.56, 0.52), skin))         # 큰 머리
+    for sx in (-1, 1):
+        P.append(add("cone", (0.44 * sx, 0.02, 1.2), (0.13, 0.08, 0.5), skin, rot=(0, math.radians(-75 * sx), 0)))   # 귀
+        P.append(add("sphere", (0.14 * sx, -0.3, 1.18), (0.15, 0.06, 0.12), "#ffcd75"))   # 눈
+        P.append(add("sphere", (0.14 * sx, -0.33, 1.18), (0.06, 0.03, 0.08), "#1a1c2c"))
+        P.append(add("cube", (0.14 * sx, -0.3, 1.3), (0.16, 0.04, 0.04), dark, rot=(0, math.radians(-15 * sx), 0)))   # 눈썹
+        P.append(add("cube", (0.34 * sx, 0, 0.7), (0.12, 0.12, 0.42), skin, rot=(0, math.radians(15 * sx), 0)))       # 팔
+    P.append(add("cone", (0, -0.36, 1.06), (0.12, 0.12, 0.22), dark, rot=(math.radians(100), 0, 0)))  # 코
+    P.append(add("cube", (0, -0.3, 0.94), (0.24, 0.04, 0.04), "#1a1c2c"))                            # 입
+    P.append(add("cone", (-0.06, -0.31, 0.97), (0.04, 0.04, 0.07), "#f4f4f4"))                       # 이빨
+    # 몽둥이 (오른손)
+    P.append(add("cyl", (0.42, -0.22, 0.72), (0.09, 0.09, 0.7), wood, rot=(math.radians(-25), 0, 0)))
+    P.append(add("sphere", (0.42, -0.38, 1.06), (0.26, 0.26, 0.3), wood))
     finish("Goblin", P)
 
 
 # ---------------- 해골 / 해골 왕 ----------------
 def make_skeleton(name, king):
     P = []
-    bone = "#e8e4d8"
-    P.append(add("cube", (-0.12, 0, 0.3), (0.08, 0.08, 0.6), bone))
-    P.append(add("cube", (0.12, 0, 0.3), (0.08, 0.08, 0.6), bone))
-    P.append(add("cube", (0, 0, 0.62), (0.34, 0.16, 0.08), bone))              # 골반
-    P.append(add("cube", (0, 0, 0.88), (0.06, 0.06, 0.5), bone))               # 등뼈
-    for i in range(3):                                                         # 갈비뼈
-        P.append(add("cube", (0, -0.02, 0.8 + i * 0.13), (0.42, 0.22, 0.04), bone))
-    P.append(add("cube", (-0.3, 0, 0.9), (0.06, 0.06, 0.5), bone))
-    P.append(add("cube", (0.3, 0, 0.9), (0.06, 0.06, 0.5), bone))
-    P.append(add("sphere", (0, 0, 1.38), (0.46, 0.44, 0.44), "#f4f4f4"))       # 해골 머리
-    P.append(add("cube", (0, -0.12, 1.2), (0.26, 0.2, 0.14), "#f4f4f4"))       # 턱
+    bone, shade = ("#f4f0e0", "#c0b8a0")
+    s = 1.0
+    for sx in (-1, 1):
+        P.append(add("cube", (0.12 * sx, 0, 0.18), (0.08, 0.08, 0.34), bone))      # 정강이
+        P.append(add("sphere", (0.12 * sx, 0, 0.37), (0.11, 0.11, 0.1), shade))    # 무릎
+        P.append(add("cube", (0.12 * sx, 0, 0.55), (0.09, 0.09, 0.34), bone))      # 허벅지
+        P.append(add("cube", (0.12 * sx, -0.05, 0.03), (0.12, 0.2, 0.06), bone))   # 발
+    P.append(add("cube", (0, 0, 0.74), (0.36, 0.18, 0.1), bone))                 # 골반
+    P.append(add("cube", (0, 0.04, 0.95), (0.07, 0.07, 0.42), shade))            # 등뼈
+    for i in range(4):                                                           # 갈비뼈 (고리)
+        P.append(add("torus", (0, 0, 0.9 + i * 0.09), (0.4 - i * 0.02, 0.28, 0.5), bone))
+    P.append(add("cube", (0, 0, 1.24), (0.5, 0.14, 0.07), bone))                 # 쇄골
+    for sx in (-1, 1):
+        P.append(add("sphere", (0.26 * sx, 0, 1.24), (0.11, 0.11, 0.11), shade))   # 어깨
+        P.append(add("cube", (0.3 * sx, 0, 1.06), (0.06, 0.06, 0.32), bone))       # 위팔
+        P.append(add("cube", (0.32 * sx, -0.08, 0.82), (0.05, 0.05, 0.3), bone, rot=(math.radians(-20), 0, 0)))  # 아래팔
+    P.append(add("cube", (0, 0, 1.31), (0.06, 0.06, 0.1), shade))                # 목
+    P.append(add("sphere", (0, 0, 1.52), (0.42, 0.42, 0.4), bone))               # 해골
+    P.append(add("cube", (0, -0.08, 1.33), (0.26, 0.24, 0.1), bone))             # 턱
     eye = "#e43b44" if king else "#1a1c2c"
-    P.append(add("sphere", (-0.1, -0.2, 1.4), (0.12, 0.06, 0.12), eye))
-    P.append(add("sphere", (0.1, -0.2, 1.4), (0.12, 0.06, 0.12), eye))
-    P.append(add("cube", (0.34, -0.15, 0.95), (0.05, 0.05, 0.8), "#94b0c2"))  # 칼
+    for sx in (-1, 1):
+        P.append(add("sphere", (0.09 * sx, -0.18, 1.54), (0.12, 0.08, 0.13), eye))   # 눈구멍
+    P.append(add("cone", (0, -0.2, 1.43), (0.05, 0.03, 0.06), "#1a1c2c", rot=(math.radians(180), 0, 0)))  # 코구멍
+    for i in range(4):
+        P.append(add("cube", (-0.075 + i * 0.05, -0.2, 1.34), (0.03, 0.02, 0.05), "#1a1c2c"))  # 이빨 사이
+    # 녹슨 칼 (오른손)
+    P.append(add("cube", (0.34, -0.25, 0.72), (0.05, 0.05, 0.12), "#6b4a3a"))
+    P.append(add("cube", (0.34, -0.25, 0.8), (0.2, 0.06, 0.04), "#566c86"))
+    P.append(add("cube", (0.34, -0.25, 1.15), (0.06, 0.03, 0.66), "#94b0c2"))
     if king:
-        P.append(add("cyl", (0, 0, 1.64), (0.42, 0.42, 0.12), "#ffcd75"))      # 왕관
+        P.append(add("cube", (0, 0.2, 0.95), (0.6, 0.05, 0.85), "#9e2835"))      # 망토
+        P.append(add("cube", (0, 0.16, 1.3), (0.62, 0.08, 0.1), "#ffcd75"))      # 망토 장식
+        P.append(add("cyl", (0, 0, 1.76), (0.4, 0.4, 0.1), "#ffcd75"))           # 왕관
         for i in range(5):
             a = i / 5 * math.tau
-            P.append(add("cone", (math.cos(a) * 0.18, math.sin(a) * 0.18, 1.78), (0.08, 0.08, 0.18), "#ffcd75"))
-        P.append(add("cube", (0, 0.18, 0.95), (0.55, 0.06, 0.8), "#9e2835"))   # 망토
+            P.append(add("cone", (math.cos(a) * 0.17, math.sin(a) * 0.17, 1.88), (0.07, 0.07, 0.18), "#ffcd75"))
+        P.append(add("sphere", (0, -0.2, 1.78), (0.08, 0.04, 0.08), "#e43b44"))  # 왕관 보석
+        P.append(add("cyl", (-0.32, -0.12, 0.95), (0.4, 0.4, 0.06), "#566c86", rot=(0, math.radians(90), 0)))  # 방패
     finish(name, P)
 
 
