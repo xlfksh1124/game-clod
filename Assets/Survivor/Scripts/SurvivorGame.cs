@@ -18,7 +18,28 @@ namespace Survivor
     public class SurvivorGame : MonoBehaviour
     {
         // ===================== 밸런스 =====================
-        const float WinTime = 600f;           // 10분 버티면 승리
+        float WinTime => StageTime[stage];    // 스테이지마다 버텨야 하는 시간
+
+        // ---------- 스테이지 ----------
+        static readonly string[] StageName = { "고요한 숲", "저주받은 묘지 숲", "어둠의 심연" };
+        static readonly string[] StageDesc =
+        {
+            "낮의 숲. 슬라임이 많아요. 처음이라면 여기부터!",
+            "노을 진 숲. 해골이 일찍 나와요. 적이 더 단단해요.",
+            "한밤의 숲. 모든 적이 강하고 보스가 자주 나와요.",
+        };
+        static readonly float[] StageTime = { 300f, 420f, 600f };     // 5분, 7분, 10분
+        static readonly float[] StageHp = { 1f, 1.7f, 2.6f };         // 적 체력 배율
+        static readonly float[] StageDmg = { 1f, 1.3f, 1.7f };        // 적 공격력 배율
+        static readonly float[] StageSpawn = { 1f, 0.85f, 0.7f };     // 출현 간격 배율 (작을수록 많이)
+        static readonly float[] StageGold = { 1f, 1.6f, 2.4f };       // 골드 배율
+        static readonly float[] StageBoss = { 120f, 105f, 90f };      // 보스 주기
+        static readonly float[] StageSky = { 0f, 0.33f, 0.62f };      // 시작 시간대 (0 낮, 0.33 노을, 0.66 밤)
+        static readonly float[] StageClearBonus = { 300f, 600f, 1200f };
+        static readonly Color[] StageColor = { Hex("#38b764"), Hex("#ef7d57"), Hex("#5d275d") };
+        int stage;          // 지금 고른 스테이지 (0, 1, 2)
+        int stageCleared;   // 깬 스테이지 수 (이만큼 + 1 스테이지까지 열려요)
+        readonly float[] stageBest = new float[3];
         const float ArenaHalf = 38f;          // 맵 크기 (가운데에서 끝까지)
         const float BaseMoveSpeed = 5.5f;
         const float BaseMaxHp = 100f;
@@ -102,7 +123,7 @@ namespace Survivor
         static readonly string[] TreeColName = { "공격", "방어", "유틸" };
         static readonly Color[] TreeColColor = { Hex("#e43b44"), Hex("#41a6f6"), Hex("#38b764") };
 
-        enum State { Title, Tree, Playing, LevelUp, Paused, GameOver }
+        enum State { Title, Tree, Stage, Playing, LevelUp, Paused, GameOver }
         State state = State.Title;
 
         // ===================== 상태 =====================
@@ -146,6 +167,9 @@ namespace Survivor
 
         // UI
         readonly List<UIButton> buttons = new List<UIButton>();
+        GameObject stageScreen;
+        readonly UIButton[] stageBtn = new UIButton[3];
+        TextMesh stageInfo;
         GameObject titleScreen, treeScreen, hud, levelScreen, pauseScreen, overScreen, joyRoot;
         TextMesh titleBest, titleGold, treeGold, treeInfo;
         readonly UIButton[] treeBtn = new UIButton[10];
@@ -504,6 +528,9 @@ namespace Survivor
         {
             bankGold = PlayerPrefs.GetInt("DS.gold", 0);
             bestTime = PlayerPrefs.GetFloat("DS.best", 0f);
+            stageCleared = PlayerPrefs.GetInt("DS.cleared", 0);
+            for (int i = 0; i < 3; i++) stageBest[i] = PlayerPrefs.GetFloat("DS.sbest." + i, 0f);
+            stage = Mathf.Clamp(PlayerPrefs.GetInt("DS.stage", 0), 0, Mathf.Min(2, stageCleared));
             for (int i = 0; i < treeLv.Length; i++) treeLv[i] = PlayerPrefs.GetInt("DS.tree." + i, 0);
         }
 
@@ -511,6 +538,9 @@ namespace Survivor
         {
             PlayerPrefs.SetInt("DS.gold", bankGold);
             PlayerPrefs.SetFloat("DS.best", bestTime);
+            PlayerPrefs.SetInt("DS.cleared", stageCleared);
+            PlayerPrefs.SetInt("DS.stage", stage);
+            for (int i = 0; i < 3; i++) PlayerPrefs.SetFloat("DS.sbest." + i, stageBest[i]);
             for (int i = 0; i < treeLv.Length; i++) PlayerPrefs.SetInt("DS.tree." + i, treeLv[i]);
             PlayerPrefs.Save();
         }
@@ -539,6 +569,7 @@ namespace Survivor
 
             BuildTitle();
             BuildTree();
+            BuildStageSelect();
             BuildHud();
             BuildLevelUp();
             BuildPause();
@@ -630,12 +661,61 @@ namespace Survivor
             var t = titleScreen.transform;
             Box(t, Vector2.zero, new Vector2(40f, 40f), new Color(0.05f, 0.06f, 0.1f, 0.45f), 0);
             Text(t, "던전 서바이버", new Vector2(0f, 4.6f), 1.0f, Hex("#ffcd75"), TextAnchor.MiddleCenter, 5);
-            Text(t, "몰려오는 몬스터를 피해 10분 동안 살아남아라", new Vector2(0f, 3.6f), 0.3f, Hex("#c0cbdc"), TextAnchor.MiddleCenter, 5);
+            Text(t, "몰려오는 몬스터를 피해 끝까지 살아남아라", new Vector2(0f, 3.6f), 0.3f, Hex("#c0cbdc"), TextAnchor.MiddleCenter, 5);
             titleBest = Text(t, "", new Vector2(0f, -2.6f), 0.32f, Color.white, TextAnchor.MiddleCenter, 5);
             titleGold = Text(t, "", new Vector2(0f, -3.1f), 0.32f, Hex("#ffcd75"), TextAnchor.MiddleCenter, 5);
-            Button(t, new Vector2(0f, -4.4f), new Vector2(5.2f, 1.1f), Hex("#38b764"), "게임 시작", 0.5f, StartRun);
+            Button(t, new Vector2(0f, -4.4f), new Vector2(5.2f, 1.1f), Hex("#38b764"), "게임 시작", 0.5f, ShowStageSelect);
             Button(t, new Vector2(0f, -5.8f), new Vector2(5.2f, 1.0f), Hex("#3b5dc9"), "스킬 트리", 0.42f, ShowTree);
             Text(t, "조작: 화면을 누르고 끌어서 이동 · 공격은 자동", new Vector2(0f, -7.0f), 0.24f, Hex("#94b0c2"), TextAnchor.MiddleCenter, 5);
+        }
+
+        void BuildStageSelect()
+        {
+            stageScreen = Group("StageSelect", uiRoot).gameObject;
+            var t = stageScreen.transform;
+            Box(t, Vector2.zero, new Vector2(40f, 40f), new Color(0.05f, 0.06f, 0.1f, 0.78f), 0);
+            Text(t, "스테이지 선택", new Vector2(0f, 6.4f), 0.8f, Hex("#ffcd75"), TextAnchor.MiddleCenter, 5);
+            Text(t, "스테이지를 깨면 다음 스테이지가 열려요", new Vector2(0f, 5.5f), 0.26f, Hex("#94b0c2"), TextAnchor.MiddleCenter, 5);
+            for (int k = 0; k < 3; k++)
+            {
+                int i = k;
+                float y = 3.5f - i * 2.9f;
+                stageBtn[i] = Button(t, new Vector2(0f, y), new Vector2(8.4f, 2.5f), Hex("#262b44"), "", 0.26f, () => PickStage(i), 10);
+            }
+            stageInfo = Text(t, "", new Vector2(0f, -5.0f), 0.28f, Color.white, TextAnchor.MiddleCenter, 5);
+            Button(t, new Vector2(0f, -6.3f), new Vector2(4.4f, 1.0f), Hex("#566c86"), "돌아가기", 0.42f, ShowTitle);
+            stageScreen.SetActive(false);
+        }
+
+        bool StageOpen(int i) => i <= stageCleared;
+
+        void ShowStageSelect()
+        {
+            SetState(State.Stage);
+            stageInfo.text = "";
+            for (int i = 0; i < 3; i++)
+            {
+                var b = stageBtn[i];
+                bool open = StageOpen(i);
+                bool clear = i < stageCleared;
+                string head = (i + 1) + " 스테이지  " + StageName[i] + (clear ? "   ★ 클리어" : "");
+                string info = open
+                    ? StageDesc[i] + "\n목표 " + FormatTime(StageTime[i]) + " 생존 · 골드 x" + StageGold[i].ToString("0.#", CultureInfo.InvariantCulture)
+                      + (stageBest[i] > 0 ? " · 최고 " + FormatTime(stageBest[i]) : "")
+                    : "잠김 - " + i + " 스테이지를 먼저 깨야 해요";
+                b.label.text = head + "\n" + info;
+                b.label.color = open ? Color.white : Hex("#566c86");
+                b.bg.color = open ? Color.Lerp(Hex("#262b44"), StageColor[i], 0.45f) : Hex("#1d2033");
+            }
+        }
+
+        void PickStage(int i)
+        {
+            if (!StageOpen(i)) { stageInfo.text = i + " 스테이지를 먼저 깨야 열려요"; Play(sndHurt, 0.3f); return; }
+            stage = i;
+            SaveMeta();
+            StartRun();
+            ShowBanner((i + 1) + " 스테이지 - " + StageName[i], StageColor[i] == Hex("#5d275d") ? Hex("#c08fff") : StageColor[i]);
         }
 
         void BuildTree()
@@ -739,6 +819,7 @@ namespace Survivor
             state = s;
             titleScreen.SetActive(s == State.Title);
             treeScreen.SetActive(s == State.Tree);
+            stageScreen.SetActive(s == State.Stage);
             hud.SetActive(s == State.Playing || s == State.LevelUp || s == State.Paused || s == State.GameOver);
             levelScreen.SetActive(s == State.LevelUp);
             pauseScreen.SetActive(s == State.Paused);
@@ -753,7 +834,7 @@ namespace Survivor
             // 타이틀 뒤에는 주인공이 서 있어요
             player = new GameObject("Player").transform;
             playerModel = MakeModel("Hero", player);
-            titleBest.text = bestTime > 0 ? "최고 기록 " + FormatTime(bestTime) : "아직 기록이 없어요";
+            titleBest.text = "클리어한 스테이지 " + stageCleared + " / 3";
             titleGold.text = "보유 골드 " + bankGold;
             SetState(State.Title);
         }
@@ -846,22 +927,26 @@ namespace Survivor
             invuln = 0f;
             arrowTimer = fireTimer = boltTimer = 0f;
             spawnTimer = 0f;
-            nextBoss = BossEvery;
+            nextBoss = StageBoss[stage];
             SetState(State.Playing);
         }
 
         void EndRun(bool survived)
         {
             won = survived;
-            int bonus = kills / 5 + Mathf.FloorToInt(runTime / 10f) + (survived ? 300 : 0);
+            int bonus = Mathf.RoundToInt((kills / 5 + Mathf.FloorToInt(runTime / 10f)) * StageGold[stage]) + (survived ? (int)StageClearBonus[stage] : 0);
             int gained = Mathf.RoundToInt(runGold) + bonus;
             lastGained = gained;
             bankGold += gained;
             if (runTime > bestTime) bestTime = runTime;
+            if (runTime > stageBest[stage]) stageBest[stage] = runTime;
+            bool newUnlock = survived && stage == stageCleared && stageCleared < 3;
+            if (newUnlock) stageCleared++;
             SaveMeta();
-            overTitle.text = survived ? "생존 성공!" : "쓰러졌다...";
+            overTitle.text = survived ? (stage + 1) + " 스테이지 클리어!" : "쓰러졌다...";
             overTitle.color = survived ? Hex("#ffcd75") : Hex("#e43b44");
-            overStats.text = "생존 시간  " + FormatTime(runTime) + "\n처치  " + kills + "마리\n레벨  " + level + "\n획득 골드  " + gained + " G  (보너스 " + bonus + ")";
+            overStats.text = "생존 시간  " + FormatTime(runTime) + "\n처치  " + kills + "마리\n레벨  " + level + "\n획득 골드  " + gained + " G  (보너스 " + bonus + ")"
+                + (newUnlock && stageCleared < 3 ? "\n\n" + (stageCleared + 1) + " 스테이지가 열렸어요!" : newUnlock ? "\n\n모든 스테이지를 깼어요!" : "");
             SetReviveVisible(!survived && reviveLeft && state == State.Playing);
             Play(survived ? sndLevel : sndHurt);
             SetState(State.GameOver);
@@ -894,26 +979,26 @@ namespace Survivor
             HandleInput();
 
             if (state == State.Playing) UpdateRun(dt);
-            else if (state == State.Title && playerModel != null)
+            else if ((state == State.Title || state == State.Stage) && playerModel != null)
                 player.rotation = Quaternion.Euler(0f, Time.time * 30f, 0f);
 
             UpdateEffects(state == State.Playing ? dt : 0f, dt);
             UpdateFireflies(Time.time);
-            if (state == State.Playing) ApplyAtmosphere(runTime / WinTime);
-            else if (state == State.Title || state == State.Tree) ApplyAtmosphere(0.3f); // 타이틀은 노을빛
+            if (state == State.Playing) ApplyAtmosphere(StageSky[stage] + (1f - StageSky[stage]) * runTime / WinTime);
+            else if (state == State.Title || state == State.Tree || state == State.Stage) ApplyAtmosphere(0.3f); // 타이틀은 노을빛
             UpdateCamera(dt);
-            if (state != State.Title && state != State.Tree) RefreshHud();
+            if (state != State.Title && state != State.Tree && state != State.Stage) RefreshHud();
             hitSoundCd -= dt;
         }
 
         void UpdateCamera(float dt)
         {
             Vector3 focus = player != null ? player.position : Vector3.zero;
-            Vector3 want = state == State.Title || state == State.Tree
+            Vector3 want = state == State.Title || state == State.Tree || state == State.Stage
                 ? focus + new Vector3(0f, 4.5f, -7f)
                 : focus + new Vector3(0f, 15f, -10f);
             cam.transform.position = Vector3.Lerp(cam.transform.position, want, 1f - Mathf.Exp(-dt * 6f));
-            var look = Quaternion.LookRotation(focus + Vector3.up * (state == State.Title || state == State.Tree ? 1.6f : 0f) - cam.transform.position);
+            var look = Quaternion.LookRotation(focus + Vector3.up * (state == State.Title || state == State.Tree || state == State.Stage ? 1.6f : 0f) - cam.transform.position);
             cam.transform.rotation = Quaternion.Slerp(cam.transform.rotation, look, 1f - Mathf.Exp(-dt * 8f));
         }
 
@@ -1064,20 +1149,22 @@ namespace Survivor
         {
             if (runTime >= nextBoss)
             {
-                nextBoss += BossEvery;
+                nextBoss += StageBoss[stage];
                 SpawnEnemy(4);
                 ShowBanner("보스 등장! 해골 왕", Hex("#e43b44"));
             }
             spawnTimer -= dt;
             if (spawnTimer > 0f) return;
             float k = Mathf.Clamp01(runTime / WinTime);
-            spawnTimer = Mathf.Lerp(1.5f, 0.18f, k * k * 0.6f + k * 0.4f); // 처음엔 천천히, 갈수록 빠르게
+            spawnTimer = Mathf.Lerp(1.5f, 0.18f, k * k * 0.6f + k * 0.4f) * StageSpawn[stage]; // 처음엔 천천히, 갈수록 빠르게
             int count = 1 + (int)(runTime / 120f);
             for (int i = 0; i < count && enemies.Count < MaxEnemies; i++)
             {
                 int kind;
                 float r = UnityEngine.Random.value;
-                if (runTime < 45f) kind = 0;
+                if (stage == 1) kind = runTime < 30f ? (r < 0.6f ? 0 : 3) : r < 0.25f ? 0 : r < 0.45f ? 1 : r < 0.65f ? 2 : 3;   // 묘지: 해골이 일찍
+                else if (stage == 2) kind = r < 0.15f ? 0 : r < 0.4f ? 1 : r < 0.7f ? 2 : 3;                                    // 심연: 처음부터 다 나와요
+                else if (runTime < 45f) kind = 0;
                 else if (runTime < 120f) kind = r < 0.65f ? 0 : 1;
                 else if (runTime < 240f) kind = r < 0.35f ? 0 : r < 0.6f ? 1 : 2;
                 else kind = r < 0.2f ? 0 : r < 0.4f ? 1 : r < 0.7f ? 2 : 3;
@@ -1099,9 +1186,9 @@ namespace Survivor
                 tr = tr,
                 kind = kind,
                 boss = kind == 4,
-                maxHp = EnemyHp[kind] * scale,
+                maxHp = EnemyHp[kind] * scale * StageHp[stage],
                 speed = EnemySpeed[kind] * UnityEngine.Random.Range(0.9f, 1.1f),
-                dmg = EnemyDmg[kind] * (1f + runTime / 300f),
+                dmg = EnemyDmg[kind] * (1f + runTime / 300f) * StageDmg[stage],
                 radius = EnemyRadius[kind],
                 xp = EnemyXp[kind],
             };
@@ -1418,7 +1505,7 @@ namespace Survivor
                 {
                     if (g.coin)
                     {
-                        float gain = g.value * (1f + runTime / 120f) * (1f + 0.15f * treeLv[8]);
+                        float gain = g.value * (1f + runTime / 120f) * (1f + 0.15f * treeLv[8]) * StageGold[stage];
                         runGold += gain;
                         Play(sndCoin, 0.3f);
                     }
