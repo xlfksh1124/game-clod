@@ -102,7 +102,7 @@ namespace Survivor
             "이동 속도 +10%",
             "최대 체력 +20, 체력 회복",
             "경험치 끌어당기는 범위 +1.5칸",
-            "포션을 던져 독 웅덩이를 만들어요",
+            "주기적으로 주변 아무 곳에 포션을 던져 독 웅덩이를 만들어요",
             "공격을 한 번 막고 1초 무적 (쿨타임 20초, 레벨업마다 -2초)",
         };
         static readonly Color[] SkillColor =
@@ -1468,20 +1468,20 @@ namespace Survivor
                 potionTimer -= dt;
                 if (potionTimer <= 0f)
                 {
-                    var target = RandomEnemy(11f);
-                    if (target != null)
+                    // 쿨타임마다 캐릭터 주변 무작위 위치로 던져요
+                    potionTimer = (4.2f - 0.35f * lv) * cdMul;
+                    int count = 1 + (lv >= 3 ? 1 : 0) + (lv >= 5 ? 1 : 0);
+                    for (int c = 0; c < count; c++)
                     {
-                        potionTimer = (4.2f - 0.35f * lv) * cdMul;
-                        int count = 1 + (lv >= 3 ? 1 : 0) + (lv >= 5 ? 1 : 0);
-                        for (int c = 0; c < count; c++)
-                        {
-                            Vector3 tp = c == 0 ? target.tr.position : target.tr.position + new Vector3(UnityEngine.Random.Range(-3f, 3f), 0f, UnityEngine.Random.Range(-3f, 3f));
-                            var bottle = Prim(PrimitiveType.Capsule, null, player.position + Vector3.up, new Vector3(0.25f, 0.2f, 0.25f), Hex("#8fdc4a")).transform;
-                            bottle.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
-                            potions.Add(new Potion { tr = bottle, start = player.position + Vector3.up, target = new Vector3(tp.x, 0f, tp.z) });
-                        }
-                        Play(sndShoot, 0.2f);
+                        float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+                        Vector3 tp = player.position + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * UnityEngine.Random.Range(2.5f, 8f);
+                        tp.x = Mathf.Clamp(tp.x, -ArenaHalf, ArenaHalf);
+                        tp.z = Mathf.Clamp(tp.z, -ArenaHalf, ArenaHalf);
+                        var bottle = Prim(PrimitiveType.Capsule, null, player.position + Vector3.up, new Vector3(0.25f, 0.2f, 0.25f), Hex("#8fdc4a")).transform;
+                        bottle.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+                        potions.Add(new Potion { tr = bottle, start = player.position + Vector3.up, target = new Vector3(tp.x, 0f, tp.z) });
                     }
+                    Play(sndShoot, 0.2f);
                 }
             }
             for (int i = potions.Count - 1; i >= 0; i--)
