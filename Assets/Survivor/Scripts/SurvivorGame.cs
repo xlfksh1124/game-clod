@@ -1226,16 +1226,16 @@ namespace Survivor
             if (pendingReflect)
             {
                 pendingReflect = false;
-                var near = new List<Enemy>();
-                foreach (var e in enemies)
+                var reflectList = new List<Enemy>();
+                foreach (var re in enemies)
                 {
-                    Vector3 d = e.tr.position - player.position;
-                    d.y = 0f;
-                    if (d.magnitude > 4.5f) continue;
-                    if (!e.boss) e.tr.position = player.position + (d.sqrMagnitude > 0.01f ? d.normalized : Vector3.forward) * 4.5f;
-                    near.Add(e);
+                    Vector3 rd = re.tr.position - player.position;
+                    rd.y = 0f;
+                    if (rd.magnitude > 4.5f) continue;
+                    if (!re.boss) re.tr.position = player.position + (rd.sqrMagnitude > 0.01f ? rd.normalized : Vector3.forward) * 4.5f;
+                    reflectList.Add(re);
                 }
-                foreach (var e in near) DamageEnemy(e, 60f, Hex("#ffe9a0"));
+                foreach (var re in reflectList) DamageEnemy(re, 60f, Hex("#ffe9a0"));
             }
             UpdatePickups(dt);
 
