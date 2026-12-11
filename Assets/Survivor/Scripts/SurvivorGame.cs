@@ -1290,13 +1290,6 @@ namespace Survivor
                 else if (runTime < 120f) kind = r < 0.65f ? 0 : 1;
                 else if (runTime < 240f) kind = r < 0.35f ? 0 : r < 0.6f ? 1 : 2;
                 else kind = r < 0.2f ? 0 : r < 0.4f ? 1 : r < 0.7f ? 2 : 3;
-                // 1스테이지: 해골왕을 한 번 잡았고 7분이 지나면 엘리트 해골왕이 쫄몹처럼 섞여 나와요
-                if (stage == 0 && kingKilled && runTime >= 420f && UnityEngine.Random.value < 0.06f)
-                {
-                    int elites = 0;
-                    foreach (var en in enemies) if (en.kind == 6) elites++;
-                    if (elites < 4) kind = 6;
-                }
                 SpawnEnemy(kind);
             }
         }
