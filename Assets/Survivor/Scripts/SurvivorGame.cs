@@ -1932,16 +1932,17 @@ namespace Survivor
                     if (sw.wait <= 0f)
                     {
                         // 가까운 적부터, 다른 검이 노리는 적은 되도록 피해요
-                        var list = NearestList(9f, swords.Count + 2);
+                        // 검마다 서로 다른 적을 노려요: 다른 검이 쫓고 있는 적은 건너뛰고, 남은 적이 없으면 잠깐 기다려요
+                        var list = NearestList(11f, 64);
                         Enemy pick = null;
                         foreach (var cand in list)
                         {
                             bool taken = false;
-                            foreach (var o in swords) if (o != sw && o.mode == 1 && o.target == cand) taken = true;
+                            foreach (var o in swords) if (o != sw && o.target == cand) { taken = true; break; }
                             if (!taken) { pick = cand; break; }
                         }
-                        if (pick == null && list.Count > 0) pick = list[0];
                         if (pick != null) { sw.target = pick; sw.mode = 1; }
+                        else sw.wait = 0.05f;
                     }
                 }
                 else if (sw.mode == 1)
