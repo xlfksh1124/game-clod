@@ -1724,11 +1724,41 @@ namespace Survivor
                 }
                 cardIcon[k].color = SkillColor[pick];
                 cardTitle[k].text = SkillName[pick];
-                cardDesc[k].text = SkillDesc[pick];
+                cardDesc[k].text = skillLv[pick] == 0 ? SkillDesc[pick] : UpgradeDesc(pick, skillLv[pick] + 1);
                 cardLv[k].text = skillLv[pick] == 0 ? "새로 얻기!" : "Lv." + skillLv[pick] + " → " + (skillLv[pick] + 1);
             }
             Play(sndLevel, 0.7f);
             SetState(State.LevelUp);
+        }
+
+        // 이미 가진 기술을 올릴 때 무엇이 좋아지는지 (to = 올라갈 레벨)
+        static string UpgradeDesc(int s, int to)
+        {
+            int from = to - 1;
+            switch (s)
+            {
+                case 0:
+                {
+                    string extra = to == 2 || to == 4 ? ", 화살 +1발" : to == 3 ? ", 적 1마리 관통" : to == 5 ? ", 적 2마리 관통" : "";
+                    return "데미지 " + (10 + 5 * from) + " → " + (10 + 5 * to) + extra;
+                }
+                case 1: return "칼날 " + (from + 1) + " → " + (to + 1) + "개, 데미지 " + (7 + 3 * from) + " → " + (7 + 3 * to) + ", 더 넓고 빠르게";
+                case 2: return "데미지 " + (22 + 10 * from) + " → " + (22 + 10 * to) + ", 폭발 범위 증가, 쿨타임 -0.3초";
+                case 3: return "번개 " + from + " → " + to + "줄기, 데미지 " + (18 + 9 * from) + " → " + (18 + 9 * to) + ", 쿨타임 -0.2초";
+                case 4: return "모든 공격 데미지 +15% 더";
+                case 5: return "모든 스킬 쿨타임 -8% 더";
+                case 6: return "이동 속도 +10% 더";
+                case 7: return "최대 체력 +20 더, 체력 회복";
+                case 8: return "끌어당기는 범위 +1.5칸 더";
+                case 9:
+                {
+                    string extra = to == 3 ? ", 포션 2개씩" : to == 5 ? ", 포션 3개씩" : "";
+                    return "독 데미지 " + (4 + 2.5f * from).ToString("0.#", CultureInfo.InvariantCulture) + " → " + (4 + 2.5f * to).ToString("0.#", CultureInfo.InvariantCulture)
+                        + ", 웅덩이 더 넓고 오래" + extra;
+                }
+                case 10: return "쿨타임 " + Mathf.Max(8, 20 - 2 * (from - 1)) + "초 → " + Mathf.Max(8, 20 - 2 * (to - 1)) + "초";
+            }
+            return SkillDesc[s];
         }
 
         void SkipLevelUp()
