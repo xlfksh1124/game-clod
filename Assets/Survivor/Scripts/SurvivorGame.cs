@@ -22,7 +22,7 @@ namespace Survivor
         const float ArenaHalf = 38f;          // 맵 크기 (가운데에서 끝까지)
         const float BaseMoveSpeed = 5.5f;
         const float BaseMaxHp = 100f;
-        const float BaseMagnet = 3.5f;
+        const float BaseMagnet = 5f;
         const int MaxEnemies = 220;
         const float BossEvery = 120f;         // 2분마다 보스
         const float ModelYaw = 0f;            // 블렌더 모델이 뒤를 보고 있으면 180으로 바꾸세요
@@ -1108,6 +1108,7 @@ namespace Survivor
                 for (int i = 0; i < 25; i++)
                     SpawnPickup(p + new Vector3(UnityEngine.Random.Range(-2f, 2f), 0f, UnityEngine.Random.Range(-2f, 2f)), 3f, true);
                 Play(sndBoom);
+                foreach (var g in pickups) g.pulled = true; // 보스 처치 보상: 맵의 보석 전부 끌어오기
             }
             else if (UnityEngine.Random.value < 0.08f) SpawnPickup(p + Vector3.right * 0.4f, 1f, true);
             Destroy(e.tr.gameObject);
@@ -1303,6 +1304,7 @@ namespace Survivor
                 Vector3 d = pp - g.tr.position;
                 float dist = d.magnitude;
                 if (!g.pulled && dist < magnet) g.pulled = true;
+                if (!g.pulled && dist < magnet * 2.5f) g.tr.position += d.normalized * 0.6f * dt; // 멀리 있는 보석도 천천히 다가옴
                 if (g.pulled) g.tr.position += d.normalized * Mathf.Min(dist, (10f + (magnet - dist) * 3f) * dt);
                 if (g.coin) g.tr.Rotate(0f, 0f, 180f * dt, Space.Self);
                 else g.tr.rotation = Quaternion.Euler(45f, runTime * 120f, 45f);
