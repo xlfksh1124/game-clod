@@ -75,7 +75,7 @@ namespace Survivor
         // 검 조종술: 0 대기(주인공 곁), 1 추격, 2 귀환
         class FlySword { public Transform tr; public int mode; public Enemy target; public float wait; public HashSet<Enemy> pierced = new HashSet<Enemy>(); }
         readonly List<FlySword> swords = new List<FlySword>();
-        static int SwordCount(int lv) => lv >= SkillMax ? 6 : lv;   // 레벨마다 1자루씩, 특성이면 6자루
+        static int SwordCount(int lv) => lv >= AttackMax ? 9 : lv;   // 레벨마다 1자루씩, 특성(8레벨)이면 9자루
         bool pendingReflect, finalBossDead, kingKilled;
         // 빨간 해골왕의 땅 가르기 검기
         class Slash { public Vector3 origin, dir; public float t, dmg, len; public Transform warn, wave; public bool hit, horse; }
@@ -136,9 +136,9 @@ namespace Survivor
         static readonly string[] TraitDesc =
         {
             "화살 발사 간격이 절반, 적 2마리 관통",
-            "칼날 8개가 더 넓고 2배 빠르게 돌아요",
+            "칼날 10개가 더 넓고 2배 빠르게 돌아요",
             "화염구를 한 번에 3개씩 던져요",
-            "번개가 한 번에 8줄기 떨어져요",
+            "번개가 한 번에 12줄기 떨어져요",
             "체력이 절반 이하면 데미지 +50%",
             "모든 스킬 쿨타임 -20%",
             "이동 속도 +25%",
@@ -146,13 +146,14 @@ namespace Survivor
             "끌어당기는 범위 +5칸",
             "독 데미지 2배, 웅덩이 위 적은 절반 속도",
             "막을 때 주변 적에게 큰 피해를 주고 밀쳐내요",
-            "검 6자루가 빠르게 날며 지나가는 길의 모든 적을 찔러요",
+            "검 9자루가 빠르게 날며 지나가는 길의 모든 적을 찔러요",
         };
-        static int SkillMaxOf(int skill) => skill == 5 ? 3 : SkillMax;   // 시간의 모래(쿨타임 감소)는 3레벨까지
+        static int SkillMaxOf(int skill) => IsAttackSkill(skill) ? AttackMax : skill == 5 ? 3 : SkillMax;   // 공격 기술 8레벨, 시간의 모래 3레벨, 나머지 5레벨
         static bool IsPassive(int skill) => skill >= 4 && skill <= 8;   // 패시브(힘의 반지~자석 목걸이)는 5레벨이 끝, 특성 없음
-        bool Trait(int skill) => !IsPassive(skill) && skillLv[skill] >= SkillMax;
+        bool Trait(int skill) => !IsPassive(skill) && skillLv[skill] >= SkillMaxOf(skill);
         static bool IsAttackSkill(int i) => i <= 3 || i == 9 || i == 11;
         const int SkillMax = 5;
+        const int AttackMax = 8;   // 공격 기술 만렙 (만렙에 특성)
 
         // 영구 스킬트리 (골드로 강화, 게임이 끝나도 남아요)
         static readonly string[] TreeName =
@@ -1785,7 +1786,7 @@ namespace Survivor
                     if (target != null)
                     {
                         arrowTimer = (Trait(0) ? 0.35f : 0.7f) * cdMul;
-                        int shots = 1 + (lv >= 2 ? 1 : 0) + (lv >= 4 ? 1 : 0);
+                        int shots = 1 + (lv >= 2 ? 1 : 0) + (lv >= 4 ? 1 : 0) + (lv >= 6 ? 1 : 0);
                         Vector3 baseDir = target.tr.position - player.position;
                         baseDir.y = 0f;
                         baseDir.Normalize();
@@ -1801,7 +1802,7 @@ namespace Survivor
 
             // 1. 회전 칼날
             lv = skillLv[1];
-            int bladeCount = lv >= SkillMax ? 8 : lv > 0 ? lv + 1 : 0;
+            int bladeCount = lv >= AttackMax ? 10 : lv > 0 ? lv + 1 : 0;
             while (blades.Count < bladeCount)
             {
                 var b = Prim(PrimitiveType.Cube, null, Vector3.zero, new Vector3(0.18f, 0.12f, 1.1f), Hex("#f4f4f4")).transform;
@@ -1810,8 +1811,8 @@ namespace Survivor
             }
             if (bladeCount > 0)
             {
-                bladeAngle += dt * (2.6f + 0.2f * lv) * (lv >= SkillMax ? 2f : 1f);
-                float radius = 2.1f + 0.15f * lv + (lv >= SkillMax ? 0.8f : 0f);
+                bladeAngle += dt * (2.6f + 0.2f * lv) * (lv >= AttackMax ? 2f : 1f);
+                float radius = 2.1f + 0.15f * lv + (lv >= AttackMax ? 0.8f : 0f);
                 for (int i = 0; i < blades.Count; i++)
                 {
                     float a = bladeAngle + i * Mathf.PI * 2f / blades.Count;
@@ -1843,8 +1844,8 @@ namespace Survivor
                     var target = Nearest(player.position, 10f);
                     if (target != null)
                     {
-                        fireTimer = (3.2f - 0.3f * lv) * cdMul;
-                        int balls = lv >= SkillMax ? 3 : 1;
+                        fireTimer = Mathf.Max(0.9f, 3.2f - 0.28f * lv) * cdMul;
+                        int balls = lv >= AttackMax ? 3 : 1;
                         var fbTargets = NearestList(10f, balls);
                         for (int fb = 0; fb < balls; fb++)
                         {
@@ -1863,8 +1864,8 @@ namespace Survivor
                 boltTimer -= dt;
                 if (boltTimer <= 0f && enemies.Count > 0)
                 {
-                    boltTimer = (2.4f - 0.2f * lv) * cdMul;
-                    int strikes = lv >= SkillMax ? 8 : lv;
+                    boltTimer = Mathf.Max(0.8f, 2.4f - 0.18f * lv) * cdMul;
+                    int strikes = lv >= AttackMax ? 12 : lv;
                     var boltTargets = NearestList(11f, strikes);   // 가까운 적부터
                     for (int s = 0; s < strikes && boltTargets.Count > 0; s++)
                     {
@@ -1889,7 +1890,7 @@ namespace Survivor
                 if (potionTimer <= 0f)
                 {
                     // 쿨타임마다 캐릭터 주변 무작위 위치로 던져요
-                    potionTimer = (4.2f - 0.35f * lv) * cdMul;
+                    potionTimer = Mathf.Max(1.5f, 4.2f - 0.3f * lv) * cdMul;
                     int count = 1; // 포션은 항상 1개 (레벨업하면 웅덩이가 커져요)
                     for (int c = 0; c < count; c++)
                     {
@@ -1918,7 +1919,7 @@ namespace Survivor
                 var bub = Prim(PrimitiveType.Cylinder, puddle, new Vector3(0f, 0.6f, 0f), new Vector3(0.7f, 1f, 0.7f), Hex("#a8f060")).transform;
                 bub.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
                 float life = 3f + 0.4f * plv;
-                pools.Add(new PoisonPool { tr = puddle, bubble = bub, pos = pt.target, radius = rad, life = life, maxLife = life, tick = 0f, dmg = (4f + 2.5f * plv) * (plv >= SkillMax ? 2f : 1f) });
+                pools.Add(new PoisonPool { tr = puddle, bubble = bub, pos = pt.target, radius = rad, life = life, maxLife = life, tick = 0f, dmg = (4f + 2.5f * plv) * (plv >= AttackMax ? 2f : 1f) });
                 Burst(pt.target + Vector3.up * 0.3f, 1.2f, Hex("#8fdc4a"));
                 Destroy(pt.tr.gameObject);
                 potions.RemoveAt(i);
@@ -1985,8 +1986,8 @@ namespace Survivor
                 swords.Add(new FlySword { tr = g, wait = 0.2f * swords.Count });
             }
             if (want == 0) return;
-            bool trait = lv >= SkillMax;
-            float speed = (22f + 3f * lv) * (trait ? 1.6f : 1f);
+            bool trait = lv >= AttackMax;
+            float speed = (11f + 2f * lv) * (trait ? 1.6f : 1f);
             float dmg = 14f + 6f * lv;
             for (int i = 0; i < swords.Count; i++)
             {
@@ -2039,7 +2040,7 @@ namespace Survivor
                     Vector3 to = home - sw.tr.position;
                     sw.tr.position += to.normalized * Mathf.Min(to.magnitude, speed * 1.4f * dt);
                     if (to.sqrMagnitude > 0.01f) sw.tr.rotation = Quaternion.LookRotation(to);
-                    if (to.magnitude < 0.6f) { sw.mode = 0; sw.wait = trait ? 0.02f : Mathf.Max(0.04f, 0.14f - 0.025f * lv); }
+                    if (to.magnitude < 0.6f) { sw.mode = 0; sw.wait = trait ? 0.1f : Mathf.Max(0.2f, 0.7f - 0.07f * lv); }
                 }
             }
         }
@@ -2255,7 +2256,7 @@ namespace Survivor
                 }
                 cardIcon[k].color = SkillColor[pick];
                 cardTitle[k].text = SkillName[pick];
-                bool trait = skillLv[pick] == SkillMax - 1 && !IsPassive(pick);
+                bool trait = skillLv[pick] == SkillMaxOf(pick) - 1 && !IsPassive(pick);
                 if (trait) cardTitle[k].text = SkillName[pick] + " ★ " + TraitName[pick];
                 cardDesc[k].text = skillLv[pick] == 0 ? SkillDesc[pick] : trait ? TraitDesc[pick] : UpgradeDesc(pick, skillLv[pick] + 1);
                 cardLv[k].text = skillLv[pick] == 0 ? "new!" : trait ? "특성!" : "Lv." + skillLv[pick] + " → " + (skillLv[pick] + 1);
@@ -2272,7 +2273,7 @@ namespace Survivor
             {
                 case 0:
                 {
-                    string extra = to == 2 || to == 4 ? ", 화살 +1발" : to == 3 ? ", 적 1마리 관통" : to == 5 ? ", 적 2마리 관통" : "";
+                    string extra = to == 2 || to == 4 || to == 6 ? ", 화살 +1발" : to == 3 ? ", 적 1마리 관통" : to == 5 ? ", 적 2마리 관통" : "";
                     return "데미지 " + (10 + 5 * from) + " → " + (10 + 5 * to) + extra;
                 }
                 case 1: return "칼날 " + (from + 1) + " → " + (to + 1) + "개, 데미지 " + (7 + 3 * from) + " → " + (7 + 3 * to) + ", 더 넓고 빠르게";
@@ -2312,7 +2313,7 @@ namespace Survivor
             else
             {
                 skillLv[s]++;
-                bool trait = skillLv[s] == SkillMax && !IsPassive(s);
+                bool trait = skillLv[s] == SkillMaxOf(s) && !IsPassive(s);
                 switch (s)
                 {
                     case 4: if (!trait) dmgMul += 0.15f; break;               // 특성: 광전사 (DamageEnemy에서)
