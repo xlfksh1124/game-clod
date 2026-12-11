@@ -63,6 +63,11 @@ namespace Survivor
         class Floater { public TextMesh tm; public float life, maxLife; public Vector3 vel; public Color col; }
         class Fx { public Transform tr; public float life, maxLife; public Vector3 from, to; }
         class Fireball { public Transform tr; public Vector3 start, target; public float t, dmg, radius; }
+        class Potion { public Transform tr; public Vector3 start, target; public float t; }
+        class PoisonPool { public Transform tr; public Transform bubble; public Vector3 pos; public float radius, life, maxLife, tick, dmg; }
+        readonly List<Potion> potions = new List<Potion>();
+        readonly List<PoisonPool> pools = new List<PoisonPool>();
+        float potionTimer;
 
         class UIButton
         {
@@ -82,8 +87,8 @@ namespace Survivor
         static readonly float[] EnemyRadius = { 0.55f, 0.45f, 0.5f, 0.5f, 1.4f };
 
         // 전투 중 레벨업 스킬
-        // 0 마법 화살, 1 회전 칼날, 2 화염구, 3 번개, 4 공격력, 5 쿨타임, 6 이동 속도, 7 최대 체력, 8 자석
-        static readonly string[] SkillName = { "마법 화살", "회전 칼날", "화염구", "번개", "힘의 반지", "시간의 모래", "바람의 장화", "생명의 심장", "자석 목걸이" };
+        // 0 마법 화살, 1 회전 칼날, 2 화염구, 3 번개, 4 공격력, 5 쿨타임, 6 이동 속도, 7 최대 체력, 8 자석, 9 독 포션
+        static readonly string[] SkillName = { "마법 화살", "회전 칼날", "화염구", "번개", "힘의 반지", "시간의 모래", "바람의 장화", "생명의 심장", "자석 목걸이", "독 포션" };
         static readonly string[] SkillDesc =
         {
             "가장 가까운 적에게 화살을 쏴요",
@@ -95,12 +100,14 @@ namespace Survivor
             "이동 속도 +10%",
             "최대 체력 +20, 체력 회복",
             "경험치 끌어당기는 범위 +1.5칸",
+            "포션을 던져 독 웅덩이를 만들어요",
         };
         static readonly Color[] SkillColor =
         {
             Hex("#73eff7"), Hex("#c0cbdc"), Hex("#ef7d57"), Hex("#ffcd75"),
-            Hex("#e43b44"), Hex("#b55088"), Hex("#38b764"), Hex("#ff6b8b"), Hex("#41a6f6"),
+            Hex("#e43b44"), Hex("#b55088"), Hex("#38b764"), Hex("#ff6b8b"), Hex("#41a6f6"), Hex("#8fdc4a"),
         };
+        static bool IsAttackSkill(int i) => i <= 3 || i == 9;
         const int SkillMax = 5;
 
         // 영구 스킬트리 (골드로 강화, 게임이 끝나도 남아요)
@@ -891,6 +898,10 @@ namespace Survivor
             fxs.Clear();
             foreach (var f in fireballs) Destroy(f.tr.gameObject);
             fireballs.Clear();
+            foreach (var pt in potions) Destroy(pt.tr.gameObject);
+            potions.Clear();
+            foreach (var pl in pools) Destroy(pl.tr.gameObject);
+            pools.Clear();
             foreach (var b in blades) if (b != null) Destroy(b.gameObject);
             blades.Clear();
             if (player != null) Destroy(player.gameObject);
@@ -925,7 +936,7 @@ namespace Survivor
             runGold = 0f;
             won = false;
             invuln = 0f;
-            arrowTimer = fireTimer = boltTimer = 0f;
+            arrowTimer = fireTimer = boltTimer = potionTimer = 0f;
             spawnTimer = 0f;
             gemTimer = 1f;
             nextBoss = StageBoss[stage];
@@ -1408,6 +1419,74 @@ namespace Survivor
                 }
             }
 
+            // 9. 독 포션: 던지면 땅에 독 웅덩이가 생겨요
+            lv = skillLv[9];
+            if (lv > 0)
+            {
+                potionTimer -= dt;
+                if (potionTimer <= 0f)
+                {
+                    var target = RandomEnemy(11f);
+                    if (target != null)
+                    {
+                        potionTimer = (4.2f - 0.35f * lv) * cdMul;
+                        int count = 1 + (lv >= 3 ? 1 : 0) + (lv >= 5 ? 1 : 0);
+                        for (int c = 0; c < count; c++)
+                        {
+                            Vector3 tp = c == 0 ? target.tr.position : target.tr.position + new Vector3(UnityEngine.Random.Range(-3f, 3f), 0f, UnityEngine.Random.Range(-3f, 3f));
+                            var bottle = Prim(PrimitiveType.Capsule, null, player.position + Vector3.up, new Vector3(0.25f, 0.2f, 0.25f), Hex("#8fdc4a")).transform;
+                            bottle.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+                            potions.Add(new Potion { tr = bottle, start = player.position + Vector3.up, target = new Vector3(tp.x, 0f, tp.z) });
+                        }
+                        Play(sndShoot, 0.2f);
+                    }
+                }
+            }
+            for (int i = potions.Count - 1; i >= 0; i--)
+            {
+                var pt = potions[i];
+                pt.t += dt / 0.5f;
+                pt.tr.position = Vector3.Lerp(pt.start, pt.target, pt.t) + Vector3.up * Mathf.Sin(Mathf.Clamp01(pt.t) * Mathf.PI) * 2.5f;
+                pt.tr.Rotate(400f * dt, 0f, 250f * dt);
+                if (pt.t < 1f) continue;
+                int plv = Mathf.Max(1, skillLv[9]);
+                float rad = 1.6f + 0.2f * plv;
+                var puddle = Prim(PrimitiveType.Cylinder, null, pt.target + Vector3.up * 0.03f, new Vector3(rad * 2f, 0.02f, rad * 2f), Hex("#5aa83a")).transform;
+                puddle.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+                var bub = Prim(PrimitiveType.Cylinder, puddle, new Vector3(0f, 0.6f, 0f), new Vector3(0.7f, 1f, 0.7f), Hex("#a8f060")).transform;
+                bub.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+                float life = 3f + 0.4f * plv;
+                pools.Add(new PoisonPool { tr = puddle, bubble = bub, pos = pt.target, radius = rad, life = life, maxLife = life, tick = 0f, dmg = 4f + 2.5f * plv });
+                Burst(pt.target + Vector3.up * 0.3f, 1.2f, Hex("#8fdc4a"));
+                Destroy(pt.tr.gameObject);
+                potions.RemoveAt(i);
+            }
+            for (int i = pools.Count - 1; i >= 0; i--)
+            {
+                var pl = pools[i];
+                pl.life -= dt;
+                float fade = Mathf.Clamp01(pl.life / 0.4f) * Mathf.Clamp01((pl.maxLife - pl.life) / 0.2f);
+                pl.tr.localScale = new Vector3(pl.radius * 2f * fade, 0.02f, pl.radius * 2f * fade);
+                pl.bubble.localScale = new Vector3(0.7f, 1f, 0.7f) * (0.85f + 0.15f * Mathf.Sin(runTime * 6f + i));
+                pl.tick -= dt;
+                if (pl.tick <= 0f)
+                {
+                    pl.tick = 0.5f;
+                    for (int j = enemies.Count - 1; j >= 0; j--)
+                    {
+                        var e = enemies[j];
+                        Vector3 d = e.tr.position - pl.pos;
+                        d.y = 0f;
+                        if (d.magnitude < pl.radius + e.radius * 0.5f) DamageEnemy(e, pl.dmg, Hex("#8fdc4a"));
+                    }
+                }
+                if (pl.life <= 0f)
+                {
+                    Destroy(pl.tr.gameObject);
+                    pools.RemoveAt(i);
+                }
+            }
+
             // 화염구 날아가기, 폭발
             for (int i = fireballs.Count - 1; i >= 0; i--)
             {
@@ -1572,14 +1651,14 @@ namespace Survivor
                 int pick = -1;
                 if (pool.Count > 0)
                 {
-                    // 공격 기술(0~3)은 강화 기술보다 3배 잘 나와요
+                    // 공격 기술은 강화 기술보다 3배 잘 나와요
                     float total = 0f;
-                    foreach (int c in pool) total += c <= 3 ? 3f : 1f;
+                    foreach (int c in pool) total += IsAttackSkill(c) ? 3f : 1f;
                     float roll = UnityEngine.Random.value * total;
                     int idx = pool.Count - 1;
                     for (int j = 0; j < pool.Count; j++)
                     {
-                        roll -= pool[j] <= 3 ? 3f : 1f;
+                        roll -= IsAttackSkill(pool[j]) ? 3f : 1f;
                         if (roll <= 0f) { idx = j; break; }
                     }
                     pick = pool[idx];
