@@ -1205,7 +1205,6 @@ namespace Survivor
             Button(t, new Vector2(0f, -4.4f), new Vector2(5.2f, 1.1f), Hex("#38b764"), "게임 시작", 0.5f, ShowStageSelect);
             Button(t, new Vector2(-1.35f, -5.8f), new Vector2(2.5f, 1.0f), Hex("#3b5dc9"), "스킬 트리", 0.36f, ShowTree);
             Button(t, new Vector2(1.35f, -5.8f), new Vector2(2.5f, 1.0f), Hex("#b55088"), "장비 뽑기", 0.36f, ShowGacha);
-            Text(t, "조작: 화면을 누르고 끌어서 이동 · 공격은 자동", new Vector2(0f, -7.0f), 0.24f, Hex("#94b0c2"), TextAnchor.MiddleCenter, 5);
         }
 
         // ===================== 장비 뽑기 =====================
