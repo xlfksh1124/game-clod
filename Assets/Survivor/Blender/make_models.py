@@ -11,7 +11,7 @@ import os
 
 # 이 스크립트 파일 위치(.../Assets/Survivor/Blender)에서 프로젝트 폴더를 찾아요.
 # 찾지 못하면 아래 경로를 써요.
-DEFAULT_PROJECT = r"C:\Users\jinsy\Documents\game-clod"
+DEFAULT_PROJECT = r"C:\Users\jinsy\game-clod"
 
 
 def project_dir():
@@ -41,6 +41,7 @@ def hexcol(h):
 
 
 def clear():
+    MATS.clear()  # 지운 재질을 다시 쓰지 않게
     bpy.ops.object.mode_set(mode="OBJECT") if bpy.context.object and bpy.context.object.mode != "OBJECT" else None
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete()
