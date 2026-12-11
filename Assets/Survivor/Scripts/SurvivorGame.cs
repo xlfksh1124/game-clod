@@ -205,7 +205,8 @@ namespace Survivor
         static readonly string[] TreeColName = { "공격", "방어", "유틸" };
         static readonly Color[] TreeColColor = { Hex("#e43b44"), Hex("#41a6f6"), Hex("#38b764") };
 
-        enum State { Title, Tree, Stage, Playing, LevelUp, Paused, GameOver }
+        enum State { Title, Tree, Stage, Gacha, Playing, LevelUp, Paused, GameOver }
+        bool MenuState() => state == State.Title || state == State.Tree || state == State.Stage || state == State.Gacha;
         State state = State.Title;
 
         // ===================== 상태 =====================
@@ -623,6 +624,7 @@ namespace Survivor
             for (int i = 0; i < 3; i++) stageBest[i] = PlayerPrefs.GetFloat("DS.sbest." + i, 0f);
             stage = Mathf.Clamp(PlayerPrefs.GetInt("DS.stage", 0), 0, Mathf.Min(2, stageCleared));
             for (int i = 0; i < treeLv.Length; i++) treeLv[i] = PlayerPrefs.GetInt("DS.tree." + i, 0);
+            for (int i = 0; i < 3; i++) equip[i] = PlayerPrefs.GetInt("DS.equip." + i, -1);
         }
 
         void SaveMeta()
@@ -633,6 +635,7 @@ namespace Survivor
             PlayerPrefs.SetInt("DS.stage", stage);
             for (int i = 0; i < 3; i++) PlayerPrefs.SetFloat("DS.sbest." + i, stageBest[i]);
             for (int i = 0; i < treeLv.Length; i++) PlayerPrefs.SetInt("DS.tree." + i, treeLv[i]);
+            for (int i = 0; i < 3; i++) PlayerPrefs.SetInt("DS.equip." + i, equip[i]);
             PlayerPrefs.Save();
         }
 
@@ -661,6 +664,7 @@ namespace Survivor
             BuildTitle();
             BuildTree();
             BuildStageSelect();
+            BuildGacha();
             BuildHud();
             BuildLevelUp();
             BuildPause();
@@ -756,8 +760,106 @@ namespace Survivor
             titleBest = Text(t, "", new Vector2(0f, -2.6f), 0.32f, Color.white, TextAnchor.MiddleCenter, 5);
             titleGold = Text(t, "", new Vector2(0f, -3.1f), 0.32f, Hex("#ffcd75"), TextAnchor.MiddleCenter, 5);
             Button(t, new Vector2(0f, -4.4f), new Vector2(5.2f, 1.1f), Hex("#38b764"), "게임 시작", 0.5f, ShowStageSelect);
-            Button(t, new Vector2(0f, -5.8f), new Vector2(5.2f, 1.0f), Hex("#3b5dc9"), "스킬 트리", 0.42f, ShowTree);
+            Button(t, new Vector2(-1.35f, -5.8f), new Vector2(2.5f, 1.0f), Hex("#3b5dc9"), "스킬 트리", 0.36f, ShowTree);
+            Button(t, new Vector2(1.35f, -5.8f), new Vector2(2.5f, 1.0f), Hex("#b55088"), "장비 뽑기", 0.36f, ShowGacha);
             Text(t, "조작: 화면을 누르고 끌어서 이동 · 공격은 자동", new Vector2(0f, -7.0f), 0.24f, Hex("#94b0c2"), TextAnchor.MiddleCenter, 5);
+        }
+
+        // ===================== 장비 뽑기 =====================
+        // 부위: 0 무기(공격력), 1 갑옷(최대 체력), 2 반지(골드·경험치). 등급: 0 일반 ~ 4 전설
+        static readonly string[] SlotName = { "무기", "갑옷", "반지" };
+        static readonly string[] SlotStat = { "공격력", "최대 체력", "골드·경험치" };
+        static readonly string[,] ItemName =
+        {
+            { "녹슨 검", "강철 검", "기사의 검", "용사의 검", "전설의 성검" },
+            { "천 갑옷", "가죽 갑옷", "사슬 갑옷", "판금 갑옷", "용비늘 갑옷" },
+            { "구리 반지", "은 반지", "금 반지", "루비 반지", "별의 반지" },
+        };
+        static readonly string[] GradeName = { "일반", "고급", "희귀", "영웅", "전설" };
+        static readonly Color[] GradeColor = { Hex("#c0cbdc"), Hex("#38b764"), Hex("#41a6f6"), Hex("#b55088"), Hex("#ffa02e") };
+        static readonly float[] GradeChance = { 0.55f, 0.27f, 0.12f, 0.05f, 0.01f };
+        static readonly float[] GradeBonus = { 0.05f, 0.10f, 0.18f, 0.30f, 0.50f };
+        const int GachaCost = 100, GachaCost10 = 900;
+        readonly int[] equip = { -1, -1, -1 };   // 부위마다 장착한 등급 (-1 없음)
+        GameObject gachaScreen;
+        TextMesh gachaGold, gachaResult;
+        readonly TextMesh[] equipText = new TextMesh[3];
+        readonly SpriteRenderer[] equipIcon = new SpriteRenderer[3];
+
+        float EquipBonus(int slot) => equip[slot] >= 0 ? GradeBonus[equip[slot]] : 0f;
+
+        void BuildGacha()
+        {
+            gachaScreen = Group("Gacha", uiRoot).gameObject;
+            var t = gachaScreen.transform;
+            Box(t, Vector2.zero, new Vector2(40f, 40f), new Color(0.07f, 0.06f, 0.12f, 0.97f), 0);
+            Text(t, "장비 뽑기", new Vector2(0f, 6.6f), 0.8f, Hex("#ffcd75"), TextAnchor.MiddleCenter, 5);
+            gachaGold = Text(t, "", new Vector2(0f, 5.7f), 0.36f, Hex("#ffcd75"), TextAnchor.MiddleCenter, 5);
+            Text(t, "더 좋은 등급이 나오면 자동으로 장착해요. 겹치거나 낮은 건 골드 20%로 돌려받아요.", new Vector2(0f, 5.1f), 0.2f, Hex("#94b0c2"), TextAnchor.MiddleCenter, 5);
+            for (int i = 0; i < 3; i++)
+            {
+                float y = 3.9f - i * 1.5f;
+                Box(t, new Vector2(0f, y), new Vector2(8.4f, 1.3f), Hex("#262b44"), 3);
+                equipIcon[i] = Box(t, new Vector2(-3.5f, y), new Vector2(0.9f, 0.9f), Color.gray, 4);
+                Text(t, SlotName[i], new Vector2(-3.5f, y), 0.24f, Hex("#1a1c2c"), TextAnchor.MiddleCenter, 5);
+                equipText[i] = Text(t, "", new Vector2(-2.8f, y), 0.28f, Color.white, TextAnchor.MiddleLeft, 5);
+            }
+            gachaResult = Text(t, "", new Vector2(0f, -1.6f), 0.26f, Color.white, TextAnchor.MiddleCenter, 5);
+            Button(t, new Vector2(-2.2f, -5.4f), new Vector2(4.0f, 1.1f), Hex("#b55088"), "1회 뽑기  " + GachaCost + " G", 0.32f, () => Pull(1), 10);
+            Button(t, new Vector2(2.2f, -5.4f), new Vector2(4.0f, 1.1f), Hex("#5d275d"), "10회 뽑기  " + GachaCost10 + " G", 0.32f, () => Pull(10), 10);
+            Button(t, new Vector2(0f, -6.8f), new Vector2(4.4f, 1.0f), Hex("#566c86"), "돌아가기", 0.42f, ShowTitle);
+            gachaScreen.SetActive(false);
+        }
+
+        void ShowGacha()
+        {
+            gachaResult.text = "";
+            SetState(State.Gacha);
+            RefreshGacha();
+        }
+
+        void RefreshGacha()
+        {
+            gachaGold.text = "보유 골드 " + bankGold;
+            for (int i = 0; i < 3; i++)
+            {
+                int g = equip[i];
+                equipIcon[i].color = g >= 0 ? GradeColor[g] : Hex("#333c57");
+                equipText[i].text = g >= 0
+                    ? "[" + GradeName[g] + "] " + ItemName[i, g] + "\n" + SlotStat[i] + " +" + Mathf.RoundToInt(GradeBonus[g] * 100f) + "%"
+                    : "비어 있어요";
+                equipText[i].color = g >= 0 ? GradeColor[g] : Hex("#566c86");
+            }
+        }
+
+        void Pull(int times)
+        {
+            int cost = times == 10 ? GachaCost10 : GachaCost * times;
+            if (bankGold < cost) { gachaResult.text = "골드가 " + (cost - bankGold) + " 부족해요"; gachaResult.color = Hex("#e43b44"); Play(sndHurt, 0.3f); return; }
+            bankGold -= cost;
+            var sb = new System.Text.StringBuilder();
+            int refund = 0, bestGrade = 0;
+            for (int n = 0; n < times; n++)
+            {
+                int slot = UnityEngine.Random.Range(0, 3);
+                float r = UnityEngine.Random.value;
+                int grade = 0;
+                float acc = 0f;
+                for (int g = GradeChance.Length - 1; g >= 0; g--) { acc += GradeChance[g]; if (r < acc) { grade = g; break; } }
+                bestGrade = Mathf.Max(bestGrade, grade);
+                bool better = grade > equip[slot];
+                if (better) equip[slot] = grade;
+                else refund += Mathf.RoundToInt(GachaCost * 0.2f);
+                sb.Append("[" + GradeName[grade] + "] " + ItemName[slot, grade] + (better ? "  → 장착!" : "") + "\n");
+            }
+            bankGold += refund;
+            if (refund > 0) sb.Append("돌려받은 골드 " + refund + " G");
+            gachaResult.text = sb.ToString();
+            gachaResult.color = GradeColor[bestGrade];
+            SaveMeta();
+            Play(bestGrade >= 3 ? sndLevel : sndCoin, 0.7f);
+            if (bestGrade >= 4) ShowBanner("전설 등장!", GradeColor[4]);
+            RefreshGacha();
         }
 
         void BuildStageSelect()
@@ -926,6 +1028,7 @@ namespace Survivor
             titleScreen.SetActive(s == State.Title);
             treeScreen.SetActive(s == State.Tree);
             stageScreen.SetActive(s == State.Stage);
+            gachaScreen.SetActive(s == State.Gacha);
             hud.SetActive(s == State.Playing || s == State.LevelUp || s == State.Paused || s == State.GameOver);
             levelScreen.SetActive(s == State.LevelUp);
             pauseScreen.SetActive(s == State.Paused);
@@ -1057,11 +1160,11 @@ namespace Survivor
             playerModel = MakeModel("Hero", player);
 
             // 영구 스킬트리 효과
-            maxHp = BaseMaxHp * (1f + 0.1f * treeLv[3]);
+            maxHp = BaseMaxHp * (1f + 0.1f * treeLv[3]) * (1f + EquipBonus(1));
             hp = maxHp;
             moveSpeed = BaseMoveSpeed * (1f + 0.05f * treeLv[6]);
             magnet = BaseMagnet + 0.5f * treeLv[7];
-            dmgMul = 1f + 0.1f * treeLv[0];
+            dmgMul = (1f + 0.1f * treeLv[0]) * (1f + EquipBonus(0));
             cdMul = 1f / (1f + 0.06f * treeLv[1]);
             critChance = 0.05f * treeLv[2];
             dmgTaken = 1f - 0.05f * treeLv[4];
@@ -1166,9 +1269,9 @@ namespace Survivor
             UpdateEffects(state == State.Playing ? dt : 0f, dt);
             UpdateFireflies(Time.time);
             if (state == State.Playing) ApplyAtmosphere(StageSky[stage] + (1f - StageSky[stage]) * runTime / WinTime);
-            else if (state == State.Title || state == State.Tree || state == State.Stage) ApplyAtmosphere(0.3f); // 타이틀은 노을빛
+            else if (MenuState()) ApplyAtmosphere(0.3f); // 타이틀은 노을빛
             UpdateCamera(dt);
-            if (state != State.Title && state != State.Tree && state != State.Stage) RefreshHud();
+            if (!MenuState()) RefreshHud();
             hitSoundCd -= dt;
         }
 
@@ -1184,11 +1287,11 @@ namespace Survivor
                 cam.transform.rotation = Quaternion.Slerp(cam.transform.rotation, Quaternion.LookRotation(bf + Vector3.up * 2.5f - cam.transform.position), 1f - Mathf.Exp(-dt * 6f));
                 return;
             }
-            Vector3 want = state == State.Title || state == State.Tree || state == State.Stage
+            Vector3 want = MenuState()
                 ? focus + new Vector3(0f, 4.5f, -7f)
                 : focus + new Vector3(0f, 15f, -10f);
             cam.transform.position = Vector3.Lerp(cam.transform.position, want, 1f - Mathf.Exp(-dt * 6f));
-            var look = Quaternion.LookRotation(focus + Vector3.up * (state == State.Title || state == State.Tree || state == State.Stage ? 1.6f : 0f) - cam.transform.position);
+            var look = Quaternion.LookRotation(focus + Vector3.up * (MenuState() ? 1.6f : 0f) - cam.transform.position);
             cam.transform.rotation = Quaternion.Slerp(cam.transform.rotation, look, 1f - Mathf.Exp(-dt * 8f));
         }
 
@@ -2300,7 +2403,7 @@ namespace Survivor
                 {
                     if (g.coin)
                     {
-                        float gain = g.value * (1f + runTime / 120f) * (1f + 0.15f * treeLv[8]) * StageGold[stage];
+                        float gain = g.value * (1f + runTime / 120f) * (1f + 0.15f * treeLv[8] + EquipBonus(2)) * StageGold[stage];
                         runGold += gain;
                         Play(sndCoin, 0.3f);
                     }
@@ -2317,7 +2420,7 @@ namespace Survivor
 
         void GainXp(float v)
         {
-            xp += v * (1f + 0.1f * treeLv[9]);   // 스킬 트리: 지혜
+            xp += v * (1f + 0.1f * treeLv[9] + EquipBonus(2));   // 스킬 트리: 지혜
             if (xp >= xpNeed && state == State.Playing)
             {
                 xp -= xpNeed;
