@@ -67,7 +67,8 @@ namespace Survivor
         class PoisonPool { public Transform tr; public Transform bubble; public Vector3 pos; public float radius, life, maxLife, tick, dmg; }
         readonly List<Potion> potions = new List<Potion>();
         readonly List<PoisonPool> pools = new List<PoisonPool>();
-        float potionTimer;
+        float potionTimer, shieldCd;
+        Transform shieldFx;
 
         class UIButton
         {
@@ -87,8 +88,8 @@ namespace Survivor
         static readonly float[] EnemyRadius = { 0.55f, 0.45f, 0.5f, 0.5f, 1.4f };
 
         // 전투 중 레벨업 스킬
-        // 0 마법 화살, 1 회전 칼날, 2 화염구, 3 번개, 4 공격력, 5 쿨타임, 6 이동 속도, 7 최대 체력, 8 자석, 9 독 포션
-        static readonly string[] SkillName = { "마법 화살", "회전 칼날", "화염구", "번개", "힘의 반지", "시간의 모래", "바람의 장화", "생명의 심장", "자석 목걸이", "독 포션" };
+        // 0 마법 화살, 1 회전 칼날, 2 화염구, 3 번개, 4 공격력, 5 쿨타임, 6 이동 속도, 7 최대 체력, 8 자석, 9 독 포션, 10 무적 방패
+        static readonly string[] SkillName = { "마법 화살", "회전 칼날", "화염구", "번개", "힘의 반지", "시간의 모래", "바람의 장화", "생명의 심장", "자석 목걸이", "독 포션", "무적 방패" };
         static readonly string[] SkillDesc =
         {
             "가장 가까운 적에게 화살을 쏴요",
@@ -100,12 +101,12 @@ namespace Survivor
             "이동 속도 +10%",
             "최대 체력 +20, 체력 회복",
             "경험치 끌어당기는 범위 +1.5칸",
-            "포션을 던져 독 웅덩이를 만들어요",
+            "공격을 한 번 막고 1초 무적 (쿨타임 20초, 레벨업마다 -2초)",
         };
         static readonly Color[] SkillColor =
         {
             Hex("#73eff7"), Hex("#c0cbdc"), Hex("#ef7d57"), Hex("#ffcd75"),
-            Hex("#e43b44"), Hex("#b55088"), Hex("#38b764"), Hex("#ff6b8b"), Hex("#41a6f6"), Hex("#8fdc4a"),
+            Hex("#e43b44"), Hex("#b55088"), Hex("#38b764"), Hex("#ff6b8b"), Hex("#41a6f6"), Hex("#8fdc4a"), Hex("#ffe9a0"),
         };
         static bool IsAttackSkill(int i) => i <= 3 || i == 9;
         const int SkillMax = 5;
@@ -900,6 +901,9 @@ namespace Survivor
             fireballs.Clear();
             foreach (var pt in potions) Destroy(pt.tr.gameObject);
             potions.Clear();
+            if (shieldFx != null) Destroy(shieldFx.gameObject);
+            shieldFx = null;
+            shieldCd = 0f;
             foreach (var pl in pools) Destroy(pl.tr.gameObject);
             pools.Clear();
             foreach (var b in blades) if (b != null) Destroy(b.gameObject);
@@ -1148,6 +1152,7 @@ namespace Survivor
             bool blink = invuln > 0f && Mathf.Repeat(runTime * 10f, 1f) < 0.5f;
             playerModel.gameObject.SetActive(!blink);
 
+            UpdateShield(dt);
             SpawnEnemies(dt);
             SpawnFieldGems(dt);
             UpdateWeapons(dt);
@@ -1259,9 +1264,42 @@ namespace Survivor
             }
         }
 
+        void UpdateShield(float dt)
+        {
+            bool has = skillLv[10] > 0;
+            if (has) shieldCd -= dt;
+            bool ready = has && shieldCd <= 0f;
+            if (shieldFx == null && has)
+            {
+                shieldFx = Prim(PrimitiveType.Sphere, null, Vector3.zero, Vector3.one * 2.4f, Hex("#ffe9a0")).transform;
+                shieldFx.name = "ShieldFx";
+                var r = shieldFx.GetComponent<Renderer>();
+                r.shadowCastingMode = ShadowCastingMode.Off;
+                // 반투명 재질
+                var m = new Material(spriteMat != null ? spriteMat.shader : litShader) { color = new Color(1f, 0.92f, 0.55f, 0.22f) };
+                r.sharedMaterial = m;
+            }
+            if (shieldFx != null)
+            {
+                shieldFx.gameObject.SetActive(ready);
+                shieldFx.position = player.position + Vector3.up * 0.9f;
+                shieldFx.localScale = Vector3.one * (2.3f + 0.1f * Mathf.Sin(runTime * 5f));
+            }
+        }
+
         void HurtPlayer(float dmg)
         {
             if (invuln > 0f || state != State.Playing) return;
+            // 무적 방패: 준비돼 있으면 공격을 막고 1초 무적
+            if (skillLv[10] > 0 && shieldCd <= 0f)
+            {
+                shieldCd = Mathf.Max(8f, 20f - 2f * (skillLv[10] - 1));
+                invuln = 1f;
+                Burst(player.position + Vector3.up, 2.2f, Hex("#ffe9a0"));
+                Play(sndLevel, 0.35f);
+                SpawnFloater(player.position + Vector3.up * 2.2f, "막음!", Hex("#ffe9a0"), 0.45f);
+                return;
+            }
             float d = dmg * dmgTaken;
             hp -= d;
             hurtFlash = 0.25f;
