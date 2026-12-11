@@ -55,6 +55,7 @@ namespace Survivor
             public int kind;
             public float hp, maxHp, speed, dmg, radius, xp;
             public float contactTimer, bladeTimer, punch, hop, slow, flash, atk = 2.5f;
+            public int pattern;
             public Renderer[] rends;
             public Material[][] orig;
             public bool flashing;
@@ -73,9 +74,9 @@ namespace Survivor
         float potionTimer, shieldCd, lastXpCost;
         bool pendingReflect, finalBossDead, kingKilled;
         // 빨간 해골왕의 땅 가르기 검기
-        class Slash { public Vector3 origin, dir; public float t, dmg; public Transform warn, wave; public bool hit; }
+        class Slash { public Vector3 origin, dir; public float t, dmg, len; public Transform warn, wave; public bool hit, horse; }
         readonly List<Slash> slashes = new List<Slash>();
-        const float SlashWarn = 1.0f, SlashLen = 20f, SlashSpeed = 26f, SlashWidth = 1.7f;
+        const float SlashWarn = 1.0f, SlashLen = 20f, GridLen = 34f, SlashSpeed = 26f, HorseSpeed = 22f, SlashWidth = 1.7f;
         // 보스 등장 연출
         float bossIntroT;
         const float BossIntroLen = 2.8f;
@@ -514,6 +515,15 @@ namespace Survivor
                 case "Bush":
                     Prim(PrimitiveType.Sphere, holder, new Vector3(0, 0.35f, 0), new Vector3(1.1f, 0.8f, 1.1f), Hex("#38b764"));
                     break;
+                case "SkeletonHorse":
+                    Prim(PrimitiveType.Capsule, holder, new Vector3(0, 1.15f, 0), new Vector3(0.6f, 0.75f, 0.6f), Hex("#e8e4d8")).transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                    Prim(PrimitiveType.Cube, holder, new Vector3(0, 1.75f, 0.95f), new Vector3(0.32f, 0.38f, 0.75f), Hex("#e8e4d8")).transform.localRotation = Quaternion.Euler(-35f, 0f, 0f);
+                    Prim(PrimitiveType.Cube, holder, new Vector3(-0.1f, 1.9f, 1.15f), new Vector3(0.08f, 0.08f, 0.08f), Hex("#ff2d2d"));
+                    Prim(PrimitiveType.Cube, holder, new Vector3(0.1f, 1.9f, 1.15f), new Vector3(0.08f, 0.08f, 0.08f), Hex("#ff2d2d"));
+                    foreach (var lp in new[] { new Vector3(-0.22f, 0.45f, 0.55f), new Vector3(0.22f, 0.45f, 0.55f), new Vector3(-0.22f, 0.45f, -0.55f), new Vector3(0.22f, 0.45f, -0.55f) })
+                        Prim(PrimitiveType.Cube, holder, lp, new Vector3(0.12f, 0.9f, 0.12f), Hex("#d6d0c0"));
+                    Prim(PrimitiveType.Cube, holder, new Vector3(0, 2.0f, 0.35f), new Vector3(0.12f, 0.5f, 0.6f), Hex("#7b3fb0"));
+                    break;
                 case "Grass": case "Flowers": case "Mushrooms":
                     break;
                 default: // Skeleton, SkeletonKing
@@ -786,7 +796,7 @@ namespace Survivor
         }
 
         Transform hudTop;
-        UIButton pauseBtn;
+        UIButton pauseBtn, testTimeBtn;
 
         void BuildHud()
         {
@@ -801,6 +811,8 @@ namespace Survivor
             Box(hudTop, new Vector2(0f, -1.75f), new Vector2(3.4f, 0.28f), Hex("#333c57"), 1);
             hpFill = Box(hudTop, new Vector2(-1.7f, -1.75f), new Vector2(3.4f, 0.28f), Hex("#e43b44"), 2, WhiteLeft);
             pauseBtn = Button(hudTop, new Vector2(3.9f, -1.1f), new Vector2(0.9f, 0.9f), Hex("#333c57"), "II", 0.4f, () => { if (state == State.Playing) ShowPause(); });
+            // 테스트용: 시간 1분 앞당기기
+            testTimeBtn = Button(hudTop, new Vector2(3.9f, -2.15f), new Vector2(1.1f, 0.8f), Hex("#5d275d"), "+1분", 0.28f, () => { if (state == State.Playing && bossIntroT <= 0f) { runTime += 60f; ShowBanner(FormatTime(runTime) + "로 이동", Hex("#c0cbdc")); } });
 
             // 조이스틱 (누른 곳에 나타나요)
             joyRoot = Group("Joystick", hud.transform).gameObject;
@@ -1324,10 +1336,20 @@ namespace Survivor
                     if (e.atk <= 0f)
                     {
                         bool rage = e.hp < e.maxHp * 0.5f;
-                        e.atk = rage ? 2.6f : 3.6f;
-                        Vector3 aim = dir.sqrMagnitude > 0f ? dir : Vector3.forward;
-                        if (rage) { for (int sIdx = -1; sIdx <= 1; sIdx++) CastSlash(e, Quaternion.Euler(0f, sIdx * 28f, 0f) * aim); }
-                        else CastSlash(e, aim);
+                        e.pattern++;
+                        if (e.pattern % 3 == 0)
+                        {
+                            // 해골마 돌격: 해골마들이 위→아래 3줄, 오른쪽→왼쪽 3줄로 화면을 가로질러 달려요 (# 모양). 줄 사이 빈칸으로 피해요
+                            e.atk = rage ? 3.6f : 4.6f;
+                            CastGrid(e, pp);
+                        }
+                        else
+                        {
+                            e.atk = rage ? 2.6f : 3.6f;
+                            Vector3 aim = dir.sqrMagnitude > 0f ? dir : Vector3.forward;
+                            if (rage) { for (int sIdx = -1; sIdx <= 1; sIdx++) CastSlash(e, Quaternion.Euler(0f, sIdx * 28f, 0f) * aim); }
+                            else CastSlash(e, aim);
+                        }
                     }
                 }
                 e.tr.position += dir * e.speed * (e.slow > 0f ? 0.5f : 1f) * dt;
@@ -1430,17 +1452,38 @@ namespace Survivor
             return best;
         }
 
+        void CastGrid(Enemy boss, Vector3 center)
+        {
+            const float gap = 4.6f;
+            float half = GridLen / 2f;
+            for (int k = -1; k <= 1; k++)
+            {
+                // 세로 3줄: 화면 위에서 아래로 (−Z 방향)
+                CastSlashAt(new Vector3(center.x + k * gap, 0f, center.z + half), Vector3.back, 0f, true);
+                // 가로 3줄: 화면 오른쪽에서 왼쪽으로 (−X 방향), 세로 3줄이 지나간 뒤 시간차로
+                CastSlashAt(new Vector3(center.x + half, 0f, center.z + k * gap), Vector3.left, 1.4f, true);
+            }
+            boss.punch = 1f;
+            Play(sndHurt, 0.3f);
+            ShowBanner("해골마 돌격!", Hex("#ff4d6d"));
+        }
+
         void CastSlash(Enemy boss, Vector3 dir)
         {
             dir.y = 0f;
             dir.Normalize();
-            Vector3 o = boss.tr.position;
-            var warn = Prim(PrimitiveType.Cube, null, o + dir * (SlashLen / 2f) + Vector3.up * 0.03f, new Vector3(SlashWidth, 0.02f, SlashLen), Hex("#e43b44")).transform;
-            warn.rotation = Quaternion.LookRotation(dir);
-            warn.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
-            slashes.Add(new Slash { origin = o, dir = dir, warn = warn, dmg = 34f * StageDmg[stage] });
+            CastSlashAt(boss.tr.position, dir, 0f);
             boss.punch = 1f;
             Play(sndHurt, 0.25f);
+        }
+
+        void CastSlashAt(Vector3 o, Vector3 dir, float extraWarn, bool horse = false)
+        {
+            float len = horse ? GridLen : SlashLen;
+            var warn = Prim(PrimitiveType.Cube, null, o + dir * (len / 2f) + Vector3.up * 0.03f, new Vector3(SlashWidth, 0.02f, len), Hex("#e43b44")).transform;
+            warn.rotation = Quaternion.LookRotation(dir);
+            warn.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+            slashes.Add(new Slash { origin = o, dir = dir, warn = warn, dmg = (horse ? 28f : 34f) * StageDmg[stage], t = -extraWarn, len = len, horse = horse });
         }
 
         void UpdateSlashes(float dt)
@@ -1453,33 +1496,42 @@ namespace Survivor
                 {
                     // 경고: 바닥의 빨간 줄이 깜빡여요
                     float blink = 0.5f + 0.5f * Mathf.Sin(sl.t * 30f);
-                    sl.warn.localScale = new Vector3(SlashWidth * (0.6f + 0.4f * sl.t / SlashWarn) * (0.85f + 0.15f * blink), 0.02f, SlashLen);
+                    sl.warn.localScale = new Vector3(SlashWidth * (0.6f + 0.4f * Mathf.Clamp01(sl.t / SlashWarn)) * (0.85f + 0.15f * blink), 0.02f, sl.len);
                     continue;
                 }
                 if (sl.wave == null)
                 {
-                    sl.wave = Prim(PrimitiveType.Cube, null, sl.origin, new Vector3(SlashWidth * 1.3f, 1.6f, 0.5f), Hex("#ffd0d0")).transform;
+                    if (sl.horse)
+                    {
+                        sl.wave = MakeModel("SkeletonHorse", null);
+                        sl.wave.localScale = Vector3.one * 1.2f;
+                    }
+                    else
+                    {
+                        sl.wave = Prim(PrimitiveType.Cube, null, sl.origin, new Vector3(SlashWidth * 1.3f, 1.6f, 0.5f), Hex("#ffd0d0")).transform;
+                        sl.wave.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+                    }
                     sl.wave.rotation = Quaternion.LookRotation(sl.dir);
-                    sl.wave.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
-                    Play(sndBoom, 0.6f);
+                    Play(sndBoom, sl.horse ? 0.35f : 0.6f);
                 }
-                float dist = (sl.t - SlashWarn) * SlashSpeed;
+                float dist = (sl.t - SlashWarn) * (sl.horse ? HorseSpeed : SlashSpeed);
                 Vector3 wp = sl.origin + sl.dir * dist;
-                sl.wave.position = wp + Vector3.up * 0.8f;
-                if ((int)(dist / 1.5f) != (int)((dist - SlashSpeed * dt) / 1.5f)) Burst(wp + Vector3.up * 0.2f, 0.9f, Hex("#e43b44")); // 갈라지는 바닥
+                if (sl.horse) sl.wave.position = wp + Vector3.up * Mathf.Abs(Mathf.Sin(sl.t * 16f)) * 0.35f;   // 달리며 들썩들썩
+                else sl.wave.position = wp + Vector3.up * 0.8f;
+                if ((int)(dist / 1.5f) != (int)((dist - (sl.horse ? HorseSpeed : SlashSpeed) * dt) / 1.5f)) Burst(wp + Vector3.up * 0.2f, 0.9f, Hex("#e43b44")); // 갈라지는 바닥
                 if (!sl.hit && player != null)
                 {
                     Vector3 rel = player.position - sl.origin;
                     rel.y = 0f;
                     float along = Vector3.Dot(rel, sl.dir);
                     float side = Mathf.Abs(Vector3.Dot(rel, new Vector3(sl.dir.z, 0f, -sl.dir.x)));
-                    if (side < SlashWidth * 0.6f && along > dist - 1.2f && along < dist + 0.6f && along < SlashLen)
+                    if (side < SlashWidth * 0.6f && along > dist - 1.4f && along < dist + 1.0f && along < sl.len)
                     {
                         sl.hit = true;
                         HurtPlayer(sl.dmg);
                     }
                 }
-                if (dist >= SlashLen)
+                if (dist >= sl.len)
                 {
                     Destroy(sl.warn.gameObject);
                     Destroy(sl.wave.gameObject);
@@ -2149,6 +2201,7 @@ namespace Survivor
             goldText.text = "골드 " + Mathf.RoundToInt(runGold);
             goldText.transform.localPosition = new Vector3(-uiW + 0.3f, -1.45f, 0f);
             pauseBtn.t.localPosition = new Vector3(uiW - 0.65f, -1.1f, 0f);
+            testTimeBtn.t.localPosition = new Vector3(uiW - 0.75f, -2.15f, 0f);
             hpFill.transform.localScale = new Vector3(3.4f * Mathf.Clamp01(hp / maxHp), 0.28f, 1f);
             float v = Mathf.Clamp01(hurtFlash / 0.25f) * 0.35f + (hp < maxHp * 0.25f ? 0.08f + 0.06f * Mathf.Sin(Time.time * 6f) : 0f);
             hurtVignette.color = new Color(0.9f, 0.1f, 0.1f, state == State.Playing ? v : 0f);

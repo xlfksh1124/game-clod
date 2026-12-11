@@ -256,6 +256,47 @@ def make_skeleton(name, king):
     finish(name, P)
 
 
+# ---------------- 해골마: 뼈만 남은 말, 빨간 눈, 보라색 유령 갈기 ----------------
+def make_skeleton_horse():
+    P = []
+    bone, dark, eye, ghost = "#e8e4d8", "#b8b2a2", "#ff2d2d", "#7b3fb0"
+    # 등뼈
+    for i in range(7):
+        y = 0.75 - i * 0.25
+        P.append(add("sphere", (0, y, 1.25 + 0.04 * math.sin(i)), (0.16, 0.2, 0.14), bone))
+    # 갈비뼈 (도넛을 세워서)
+    for i in range(4):
+        y = 0.45 - i * 0.22
+        P.append(add("torus", (0, y, 0.98), (0.75, 0.75, 1.1), bone, rot=(math.radians(90), 0, 0)))
+    # 골반
+    P.append(add("cube", (0, -0.85, 1.15), (0.55, 0.35, 0.3), dark))
+    # 목
+    for i in range(4):
+        P.append(add("sphere", (0, 0.9 + i * 0.16, 1.35 + i * 0.18), (0.14, 0.14, 0.16), bone))
+    # 머리 (길쭉한 말 두개골)
+    P.append(add("cube", (0, 1.55, 2.0), (0.34, 0.75, 0.34), bone, rot=(math.radians(-30), 0, 0)))
+    P.append(add("cube", (0, 1.85, 1.78), (0.26, 0.4, 0.2), dark, rot=(math.radians(-30), 0, 0)))   # 코
+    for sx in (-1, 1):
+        P.append(add("sphere", (0.16 * sx, 1.35, 2.18), (0.13, 0.13, 0.13), "#1a1c2c"))          # 눈구멍
+        P.append(add("sphere", (0.17 * sx, 1.32, 2.2), (0.07, 0.07, 0.07), eye))                  # 빨간 눈
+        P.append(add("cone", (0.12 * sx, 1.3, 2.42), (0.1, 0.1, 0.22), bone))                      # 귀
+    # 다리 4개 (허벅지, 정강이, 발굽)
+    for sx in (-1, 1):
+        for y, ang in ((0.55, 15), (-0.75, -15)):
+            P.append(add("cyl", (0.24 * sx, y, 0.78), (0.14, 0.14, 0.55), bone, rot=(math.radians(ang), 0, 0)))
+            P.append(add("cyl", (0.24 * sx, y - 0.05, 0.3), (0.1, 0.1, 0.5), bone))
+            P.append(add("cube", (0.24 * sx, y - 0.05, 0.05), (0.18, 0.22, 0.1), "#333c57"))
+    # 유령 갈기와 꼬리
+    for i in range(4):
+        P.append(add("cone", (0, 0.95 + i * 0.16, 1.6 + i * 0.18), (0.18, 0.3, 0.35), ghost, rot=(math.radians(150), 0, 0)))
+    P.append(add("cone", (0, -1.15, 1.1), (0.22, 0.22, 0.7), ghost, rot=(math.radians(-130), 0, 0)))
+    # 위에서는 +Y를 앞으로 만들었으니, 다른 모델처럼 -Y를 보게 180도 돌려요
+    for o in P:
+        o.location = (-o.location.x, -o.location.y, o.location.z)
+        o.rotation_euler.z += math.pi
+    finish("SkeletonHorse", P)
+
+
 # ================= 환경(숲) 모델 =================
 import random
 
@@ -395,6 +436,8 @@ clear()
 make_skeleton("Skeleton", False)
 clear()
 make_skeleton("SkeletonKing", True)
+clear()
+make_skeleton_horse()
 for fn in (make_tree_round, make_tree_pine, make_tree_dead, make_bush, make_stump,
            make_mushrooms, make_grass, make_flowers, make_log, make_ruin):
     clear()
