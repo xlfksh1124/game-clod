@@ -72,6 +72,10 @@ namespace Survivor
         readonly List<Potion> potions = new List<Potion>();
         readonly List<PoisonPool> pools = new List<PoisonPool>();
         float potionTimer, shieldCd, lastXpCost;
+        // 검 조종술: 0 대기(주인공 곁), 1 추격, 2 귀환
+        class FlySword { public Transform tr; public int mode; public Enemy target; public float wait; }
+        readonly List<FlySword> swords = new List<FlySword>();
+        static int SwordCount(int lv) => lv >= SkillMax ? 5 : lv >= 3 ? 2 : lv > 0 ? 1 : 0;
         bool pendingReflect, finalBossDead, kingKilled;
         // 빨간 해골왕의 땅 가르기 검기
         class Slash { public Vector3 origin, dir; public float t, dmg, len; public Transform warn, wave; public bool hit, horse; }
@@ -106,7 +110,7 @@ namespace Survivor
 
         // 전투 중 레벨업 스킬
         // 0 마법 화살, 1 회전 칼날, 2 화염구, 3 번개, 4 공격력, 5 쿨타임, 6 이동 속도, 7 최대 체력, 8 자석, 9 독 포션, 10 무적 방패
-        static readonly string[] SkillName = { "마법 화살", "회전 칼날", "화염구", "번개", "힘의 반지", "시간의 모래", "바람의 장화", "생명의 심장", "자석 목걸이", "독 포션", "무적 방패" };
+        static readonly string[] SkillName = { "마법 화살", "회전 칼날", "화염구", "번개", "힘의 반지", "시간의 모래", "바람의 장화", "생명의 심장", "자석 목걸이", "독 포션", "무적 방패", "검 조종술" };
         static readonly string[] SkillDesc =
         {
             "가장 가까운 적에게 화살을 쏴요",
@@ -120,14 +124,15 @@ namespace Survivor
             "경험치 끌어당기는 범위 +1.5칸",
             "주기적으로 주변 아무 곳에 포션을 던져 독 웅덩이를 만들어요",
             "공격을 한 번 막고 1초 무적 (쿨타임 20초, 레벨업마다 -2초)",
+            "떠다니는 검이 가까운 적을 쫓아가 베고 돌아와요",
         };
         static readonly Color[] SkillColor =
         {
             Hex("#73eff7"), Hex("#c0cbdc"), Hex("#ef7d57"), Hex("#ffcd75"),
-            Hex("#e43b44"), Hex("#b55088"), Hex("#38b764"), Hex("#ff6b8b"), Hex("#41a6f6"), Hex("#8fdc4a"), Hex("#ffe9a0"),
+            Hex("#e43b44"), Hex("#b55088"), Hex("#38b764"), Hex("#ff6b8b"), Hex("#41a6f6"), Hex("#8fdc4a"), Hex("#ffe9a0"), Hex("#9cdcff"),
         };
         // 5레벨(최대) 강화는 특성으로 바뀌어요
-        static readonly string[] TraitName = { "속사", "칼날 폭풍", "유성우", "연쇄 번개", "광전사", "가속", "질풍", "재생의 심장", "블랙홀", "맹독", "반사 방패" };
+        static readonly string[] TraitName = { "속사", "칼날 폭풍", "유성우", "연쇄 번개", "광전사", "가속", "질풍", "재생의 심장", "블랙홀", "맹독", "반사 방패", "만검" };
         static readonly string[] TraitDesc =
         {
             "화살 발사 간격이 절반, 적 2마리 관통",
@@ -141,9 +146,10 @@ namespace Survivor
             "끌어당기는 범위 +5칸",
             "독 데미지 2배, 웅덩이 위 적은 절반 속도",
             "막을 때 주변 적에게 큰 피해를 주고 밀쳐내요",
+            "검 5자루가 2배 빠르게 날아다녀요",
         };
         bool Trait(int skill) => skillLv[skill] >= SkillMax;
-        static bool IsAttackSkill(int i) => i <= 3 || i == 9;
+        static bool IsAttackSkill(int i) => i <= 3 || i == 9 || i == 11;
         const int SkillMax = 5;
 
         // 영구 스킬트리 (골드로 강화, 게임이 끝나도 남아요)
@@ -959,6 +965,8 @@ namespace Survivor
             fireballs.Clear();
             foreach (var pt in potions) Destroy(pt.tr.gameObject);
             potions.Clear();
+            foreach (var sw in swords) if (sw.tr != null) Destroy(sw.tr.gameObject);
+            swords.Clear();
             if (shieldFx != null) Destroy(shieldFx.gameObject);
             shieldFx = null;
             shieldCd = 0f;
@@ -1762,14 +1770,15 @@ namespace Survivor
                 fireTimer -= dt;
                 if (fireTimer <= 0f)
                 {
-                    var target = RandomEnemy(10f);
+                    var target = Nearest(player.position, 10f);
                     if (target != null)
                     {
                         fireTimer = (3.2f - 0.3f * lv) * cdMul;
                         int balls = lv >= SkillMax ? 3 : 1;
+                        var fbTargets = NearestList(10f, balls);
                         for (int fb = 0; fb < balls; fb++)
                         {
-                            var tgt = fb == 0 ? target : (RandomEnemy(10f) ?? target);
+                            var tgt = fbTargets.Count > 0 ? fbTargets[fb % fbTargets.Count] : target;
                             var ball = Prim(PrimitiveType.Sphere, null, player.position + Vector3.up, Vector3.one * 0.5f, Hex("#ef7d57")).transform;
                             fireballs.Add(new Fireball { tr = ball, start = player.position + Vector3.up, target = tgt.tr.position, dmg = 22f + 10f * lv, radius = 1.9f + 0.3f * lv });
                         }
@@ -1785,10 +1794,12 @@ namespace Survivor
                 if (boltTimer <= 0f && enemies.Count > 0)
                 {
                     boltTimer = (2.4f - 0.2f * lv) * cdMul;
-                    for (int s = 0; s < (lv >= SkillMax ? 8 : lv); s++)
+                    int strikes = lv >= SkillMax ? 8 : lv;
+                    var boltTargets = NearestList(11f, strikes);   // 가까운 적부터
+                    for (int s = 0; s < strikes && boltTargets.Count > 0; s++)
                     {
-                        var e = RandomEnemy(11f);
-                        if (e == null) break;
+                        var e = boltTargets[s % boltTargets.Count];
+                        if (e.hp <= 0f) continue;
                         var bolt = Prim(PrimitiveType.Cube, null, e.tr.position + Vector3.up * 4f, new Vector3(0.25f, 8f, 0.25f), Hex("#fff4a0")).transform;
                         fxs.Add(new Fx { tr = bolt, life = 0.18f, maxLife = 0.18f, from = bolt.localScale, to = new Vector3(0.02f, 8f, 0.02f) });
                         DamageEnemy(e, 18f + 9f * lv, Hex("#ffcd75"));
@@ -1796,6 +1807,9 @@ namespace Survivor
                     Play(sndBoom, 0.3f);
                 }
             }
+
+            // 11. 검 조종술: 가까운 적을 쫓아가 한 번 베고 주인공에게 돌아와요
+            UpdateSwords(dt, skillLv[11]);
 
             // 9. 독 포션: 던지면 땅에 독 웅덩이가 생겨요
             lv = skillLv[9];
@@ -1885,6 +1899,91 @@ namespace Survivor
                 Destroy(f.tr.gameObject);
                 fireballs.RemoveAt(i);
             }
+        }
+
+        void UpdateSwords(float dt, int lv)
+        {
+            int want = SwordCount(lv);
+            while (swords.Count < want)
+            {
+                var g = new GameObject("FlySword").transform;
+                Prim(PrimitiveType.Cube, g, new Vector3(0f, 0f, 0.35f), new Vector3(0.12f, 0.04f, 0.9f), Hex("#e6f6ff"));
+                Prim(PrimitiveType.Cube, g, new Vector3(0f, 0f, -0.12f), new Vector3(0.36f, 0.06f, 0.08f), Hex("#ffcd75"));
+                Prim(PrimitiveType.Cube, g, new Vector3(0f, 0f, -0.25f), new Vector3(0.07f, 0.07f, 0.22f), Hex("#6b4a3a"));
+                foreach (var r in g.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = ShadowCastingMode.Off;
+                g.position = player.position + Vector3.up * 1.6f;
+                swords.Add(new FlySword { tr = g, wait = 0.2f * swords.Count });
+            }
+            if (want == 0) return;
+            bool trait = lv >= SkillMax;
+            float speed = (trait ? 34f : 17f) + lv;
+            float dmg = 14f + 6f * lv;
+            for (int i = 0; i < swords.Count; i++)
+            {
+                var sw = swords[i];
+                // 주인공 곁에 둥둥 떠 있는 자리
+                float a = runTime * 1.5f + i * Mathf.PI * 2f / swords.Count;
+                Vector3 home = player.position + new Vector3(Mathf.Cos(a) * 0.9f, 1.7f + 0.15f * Mathf.Sin(runTime * 3f + i), Mathf.Sin(a) * 0.9f);
+                if (sw.mode == 0)
+                {
+                    sw.tr.position = Vector3.Lerp(sw.tr.position, home, 1f - Mathf.Exp(-dt * 10f));
+                    sw.tr.rotation = Quaternion.Slerp(sw.tr.rotation, Quaternion.Euler(-80f, a * Mathf.Rad2Deg, 0f), 1f - Mathf.Exp(-dt * 8f));
+                    sw.wait -= dt;
+                    if (sw.wait <= 0f)
+                    {
+                        // 가까운 적부터, 다른 검이 노리는 적은 되도록 피해요
+                        var list = NearestList(9f, swords.Count + 2);
+                        Enemy pick = null;
+                        foreach (var cand in list)
+                        {
+                            bool taken = false;
+                            foreach (var o in swords) if (o != sw && o.mode == 1 && o.target == cand) taken = true;
+                            if (!taken) { pick = cand; break; }
+                        }
+                        if (pick == null && list.Count > 0) pick = list[0];
+                        if (pick != null) { sw.target = pick; sw.mode = 1; }
+                    }
+                }
+                else if (sw.mode == 1)
+                {
+                    if (sw.target == null || sw.target.hp <= 0f || sw.target.tr == null) { sw.target = null; sw.mode = 2; continue; }
+                    Vector3 tp = sw.target.tr.position + Vector3.up * (sw.target.boss ? 2f : 0.8f);
+                    Vector3 to = tp - sw.tr.position;
+                    sw.tr.position += to.normalized * Mathf.Min(to.magnitude, speed * dt);
+                    if (to.sqrMagnitude > 0.01f) sw.tr.rotation = Quaternion.LookRotation(to);
+                    if (to.magnitude < 0.5f + sw.target.radius * 0.6f)
+                    {
+                        var hitTarget = sw.target;
+                        sw.target = null;
+                        sw.mode = 2;
+                        Burst(sw.tr.position, 0.7f, Hex("#e6f6ff"));
+                        DamageEnemy(hitTarget, dmg, Hex("#9cdcff"));
+                    }
+                }
+                else
+                {
+                    Vector3 to = home - sw.tr.position;
+                    sw.tr.position += to.normalized * Mathf.Min(to.magnitude, speed * 1.2f * dt);
+                    if (to.sqrMagnitude > 0.01f) sw.tr.rotation = Quaternion.LookRotation(to);
+                    if (to.magnitude < 0.3f) { sw.mode = 0; sw.wait = trait ? 0.05f : 0.25f; }
+                }
+            }
+        }
+
+        // 가까운 적부터 n마리 (범위 안)
+        List<Enemy> NearestList(float range, int n)
+        {
+            var list = new List<Enemy>();
+            Vector3 p = player.position;
+            foreach (var e in enemies)
+            {
+                Vector3 d = e.tr.position - p;
+                d.y = 0f;
+                if (d.sqrMagnitude <= range * range && e.hp > 0f) list.Add(e);
+            }
+            list.Sort((x, y) => (x.tr.position - p).sqrMagnitude.CompareTo((y.tr.position - p).sqrMagnitude));
+            if (list.Count > n) list.RemoveRange(n, list.Count - n);
+            return list;
         }
 
         Enemy RandomEnemy(float range)
@@ -2094,6 +2193,7 @@ namespace Survivor
                     return "독 데미지 " + (4 + 2.5f * from).ToString("0.#", CultureInfo.InvariantCulture) + " → " + (4 + 2.5f * to).ToString("0.#", CultureInfo.InvariantCulture)
                         + ", 웅덩이 더 넓고 오래" + extra;
                 }
+                case 11: return "검 " + SwordCount(from) + " → " + SwordCount(to) + "자루, 데미지 " + (14 + 6 * from) + " → " + (14 + 6 * to);
                 case 10: return "쿨타임 " + Mathf.Max(8, 20 - 2 * (from - 1)) + "초 → " + Mathf.Max(8, 20 - 2 * (to - 1)) + "초";
             }
             return SkillDesc[s];
