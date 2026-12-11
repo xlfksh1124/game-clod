@@ -291,12 +291,27 @@ namespace Survivor
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
             try { font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); } catch { }
             if (font == null) { try { font = Resources.GetBuiltinResource<Font>("Arial.ttf"); } catch { } }
+#if UNITY_ANDROID && !UNITY_EDITOR
+            // 폰에서는 한글 글꼴을 직접 골라요 (기본 글꼴엔 한글이 없어요)
+            try
+            {
+                var names = Font.GetOSInstalledFontNames();
+                var pick = new List<string>();
+                foreach (var n in names)
+                    if (n.Contains("CJK") || n.Contains("KR") || n.Contains("Korean") || n.Contains("SEC") || n.Contains("Samsung") || n.Contains("Droid Sans Fallback") || n.Contains("Noto Sans")) pick.Add(n);
+                if (pick.Count > 0) { var osFont = Font.CreateDynamicFontFromOSFont(pick.ToArray(), 48); if (osFont != null) font = osFont; }
+            }
+            catch { }
+#endif
 
-            litShader = Shader.Find("Universal Render Pipeline/Lit");
+            var litBase = Resources.Load<Material>("SurvivorMats/Lit");   // 빌드에 셰이더가 들어가게 재질 파일을 둬요
+            litShader = litBase != null ? litBase.shader : Shader.Find("Universal Render Pipeline/Lit");
             if (litShader == null) litShader = Shader.Find("Standard");
             var ss = Shader.Find("Universal Render Pipeline/2D/Sprite-Unlit-Default");
             if (ss == null) ss = Shader.Find("Sprites/Default");
-            if (ss != null) spriteMat = new Material(ss);
+            var spriteBase = Resources.Load<Material>("SurvivorMats/SpriteUnlit");
+            if (spriteBase != null) spriteMat = new Material(spriteBase);
+            else if (ss != null) spriteMat = new Material(ss);
 
             LoadMeta();
             SetupCamera();
@@ -1553,7 +1568,7 @@ namespace Survivor
         }
 
         Transform hudTop;
-        UIButton pauseBtn, testTimeBtn;
+        UIButton pauseBtn;
         GameObject bossBar;
         SpriteRenderer bossFill;
         TextMesh bossName;
@@ -1578,8 +1593,6 @@ namespace Survivor
             bossName = Text(bossBar.transform, "", new Vector2(0f, -2.6f), 0.28f, Color.white, TextAnchor.MiddleCenter, 7);
             bossBar.SetActive(false);
             pauseBtn = Button(hudTop, new Vector2(3.9f, -1.1f), new Vector2(0.9f, 0.9f), Hex("#333c57"), "II", 0.4f, () => { if (state == State.Playing) ShowPause(); });
-            // 테스트용: 시간 1분 앞당기기
-            testTimeBtn = Button(hudTop, new Vector2(3.9f, -2.15f), new Vector2(1.1f, 0.8f), Hex("#5d275d"), "+1분", 0.28f, () => { if (state == State.Playing && bossIntroT <= 0f) { runTime += 60f; ShowBanner(FormatTime(runTime) + "로 이동", Hex("#c0cbdc")); } });
 
             // 조이스틱 (누른 곳에 나타나요)
             joyRoot = Group("Joystick", hud.transform).gameObject;
@@ -1618,7 +1631,7 @@ namespace Survivor
             var t = pauseScreen.transform;
             Box(t, Vector2.zero, new Vector2(40f, 40f), new Color(0f, 0f, 0f, 0.7f), 50);
             Text(t, "일시정지", new Vector2(0f, 2.6f), 0.9f, Color.white, TextAnchor.MiddleCenter, 55);
-            Button(t, new Vector2(0f, 0.6f), new Vector2(5.2f, 1.1f), Hex("#38b764"), "계속하기", 0.45f, () => SetState(State.Playing), 56);
+            Button(t, new Vector2(0f, 0.6f), new Vector2(5.2f, 1.1f), Hex("#38b764"), "계속하기", 0.45f, ResumeWithCountdown, 56);
             Button(t, new Vector2(0f, -0.9f), new Vector2(5.2f, 1.0f), Hex("#b13e53"), "포기하기", 0.42f, () => EndRun(false), 56);
             pauseScreen.SetActive(false);
         }
@@ -1758,6 +1771,8 @@ namespace Survivor
             shieldCd = 0f;
             pendingReflect = false;
             finalBossDead = false;
+            resumeT = 0f;
+            if (countText != null) countText.gameObject.SetActive(false);
             kingKilled = false;
             foreach (var sl in slashes) { if (sl.warn != null) Destroy(sl.warn.gameObject); if (sl.wave != null) Destroy(sl.wave.gameObject); }
             slashes.Clear();
@@ -1816,6 +1831,40 @@ namespace Survivor
             if (!BossStage) return false;
             foreach (var e in enemies) if (e.kind == 4 && e.hp > 0f) return true;
             return false;
+        }
+
+        // 일시정지 풀면 3초 세고 다시 시작 (마음의 준비 시간)
+        float resumeT;
+        TextMesh countText;
+        void ResumeWithCountdown()
+        {
+            SetState(State.Playing);
+            resumeT = 3f;
+            if (countText == null) countText = Text(uiRoot, "", new Vector2(0f, 1.5f), 2.4f, Color.white, TextAnchor.MiddleCenter, 80);
+            countText.gameObject.SetActive(true);
+            joyActive = false;
+            joyRoot.SetActive(false);
+            Play(sndPickup, 0.6f);
+        }
+
+        void UpdateResumeCountdown(float dt)
+        {
+            int before = Mathf.CeilToInt(resumeT);
+            resumeT -= dt;
+            int now = Mathf.CeilToInt(resumeT);
+            if (now != before && now > 0) Play(sndPickup, 0.6f);
+            if (resumeT <= 0f)
+            {
+                countText.gameObject.SetActive(false);
+                Play(sndLevel, 0.4f);
+                return;
+            }
+            float frac = resumeT - Mathf.Floor(resumeT);
+            countText.text = now.ToString();
+            countText.transform.localScale = Vector3.one * (1f + 0.5f * frac);   // 숫자가 툭 튀어나왔다 작아져요
+            var c = now == 1 ? Hex("#ffcd75") : Color.white;
+            c.a = Mathf.Clamp01(0.3f + frac);
+            countText.color = c;
         }
 
         int startLevelUps;
@@ -1881,7 +1930,8 @@ namespace Survivor
             FitUI();
             HandleInput();
 
-            if (state == State.Playing && bossIntroT > 0f) UpdateBossIntro(dt);
+            if (state == State.Playing && resumeT > 0f) UpdateResumeCountdown(dt);
+            else if (state == State.Playing && bossIntroT > 0f) UpdateBossIntro(dt);
             else if (state == State.Playing) UpdateRun(dt);
             else if ((state == State.Title || state == State.Stage) && playerModel != null)
                 player.rotation = Quaternion.Euler(0f, Time.time * 30f, 0f);
@@ -3371,7 +3421,6 @@ namespace Survivor
             goldText.text = "골드 " + Mathf.RoundToInt(runGold);
             goldText.transform.localPosition = new Vector3(-uiW + 0.3f, -1.45f, 0f);
             pauseBtn.t.localPosition = new Vector3(uiW - 0.65f, -1.1f, 0f);
-            testTimeBtn.t.localPosition = new Vector3(uiW - 0.75f, -2.15f, 0f);
             hpFill.transform.localScale = new Vector3(3.4f * Mathf.Clamp01(hp / maxHp), 0.28f, 1f);
             Enemy boss = null;
             foreach (var en in enemies) if (en.boss && en.hp > 0f && (boss == null || en.kind > boss.kind)) boss = en;
