@@ -101,9 +101,9 @@ namespace Survivor
         }
 
         // 적 종류: 슬라임, 박쥐, 고블린, 해골, 해골 왕(보스)
-        static readonly string[] EnemyModel = { "Slime", "Bat", "Goblin", "Skeleton", "SkeletonKing", "SkeletonKing", "SkeletonKing" };  // 5: 빨간 해골왕 (색만 다름), 6: 엘리트 해골왕 (작은 쫄몹)
-        static readonly float[] EnemyHp = { 10, 8, 12, 22, 2000, 2600, 200 };
-        static readonly float[] EnemySpeed = { 2.2f, 4.3f, 4.0f, 2.3f, 2.7f, 3.0f, 2.6f };
+        static readonly string[] EnemyModel = { "Slime", "Bat", "Goblin", "Skeleton", "SkeletonKing", "SkeletonKing", "SkeletonRider" };  // 5: 빨간 해골왕 (색만 다름), 6: 해골마 탄 스켈레톤 (엘리트)
+        static readonly float[] EnemyHp = { 10, 8, 12, 22, 2000, 2600, 160 };
+        static readonly float[] EnemySpeed = { 2.2f, 4.3f, 4.0f, 2.3f, 2.7f, 3.0f, 4.4f };
         static readonly float[] EnemyDmg = { 4, 4, 7, 11, 22, 30, 15 };
         static readonly float[] EnemyXp = { 1, 1, 2, 3, 40, 80, 12 };
         static readonly float[] EnemyRadius = { 0.55f, 0.45f, 0.5f, 0.5f, 1.4f, 1.7f, 0.9f };
@@ -1290,6 +1290,13 @@ namespace Survivor
                 else if (runTime < 120f) kind = r < 0.65f ? 0 : 1;
                 else if (runTime < 240f) kind = r < 0.35f ? 0 : r < 0.6f ? 1 : 2;
                 else kind = r < 0.2f ? 0 : r < 0.4f ? 1 : r < 0.7f ? 2 : 3;
+                // 1스테이지 7분부터: 해골마 탄 스켈레톤(엘리트)이 섞여 나와요
+                if (stage == 0 && runTime >= 420f && UnityEngine.Random.value < 0.07f)
+                {
+                    int riders = 0;
+                    foreach (var en in enemies) if (en.kind == 6) riders++;
+                    if (riders < 5) kind = 6;
+                }
                 SpawnEnemy(kind);
             }
         }
@@ -1318,10 +1325,18 @@ namespace Survivor
                 xp = EnemyXp[kind],
             };
             e.hp = e.maxHp;
-            e.model = MakeModel(EnemyModel[kind], tr);
+            if (kind == 6)
+            {
+                // 해골마 위에 스켈레톤이 올라타요
+                e.model = new GameObject("SkeletonRiderModel").transform;
+                e.model.SetParent(tr, false);
+                MakeModel("SkeletonHorse", e.model);
+                var rider = MakeModel("Skeleton", e.model);
+                rider.localPosition = new Vector3(0f, 1.0f, -0.15f);
+                rider.localScale = Vector3.one * 0.85f;
+            }
+            else e.model = MakeModel(EnemyModel[kind], tr);
             if (kind == 5) TintModel(e.model, new Color(1f, 0.35f, 0.4f));   // 빨간 해골왕
-            if (kind == 6) TintModel(e.model, new Color(0.75f, 0.8f, 1.15f)); // 엘리트: 푸르스름
-            if (kind == 6) e.model.localScale = Vector3.one * 1.5f;
             e.rends = e.model.GetComponentsInChildren<Renderer>();
             e.orig = new Material[e.rends.Length][];
             for (int r = 0; r < e.rends.Length; r++) e.orig[r] = e.rends[r].sharedMaterials;
@@ -1397,7 +1412,7 @@ namespace Survivor
                 // 통통 튀는 움직임, 맞았을 때 찌그러짐
                 e.hop += dt * (e.kind == 1 ? 14f : 8f);
                 e.punch = Mathf.MoveTowards(e.punch, 0f, dt * 6f);
-                float baseS = e.boss ? BossScale(e.kind) : e.kind == 6 ? 1.5f : 1f;
+                float baseS = e.boss ? BossScale(e.kind) : 1f;
                 float squash = 1f + e.punch * 0.3f;
                 e.model.localScale = new Vector3(baseS * squash, baseS / squash, baseS * squash);
                 e.model.localPosition = new Vector3(0f, e.kind == 1 ? Mathf.Sin(e.hop) * 0.2f : Mathf.Abs(Mathf.Sin(e.hop)) * 0.12f, 0f);
