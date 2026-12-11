@@ -60,6 +60,7 @@ namespace Survivor
             public float contactTimer, bladeTimer, punch, hop, slow, flash, atk = 2.5f;
             public int pattern;
             public float stun, burn, burnTick, burnDps;
+            public int lastBlade = -1;
             public Renderer[] rends;
             public Material[][] orig;
             public bool flashing;
@@ -2583,12 +2584,13 @@ namespace Survivor
                     for (int j = enemies.Count - 1; j >= 0; j--)
                     {
                         var e = enemies[j];
-                        if (e.bladeTimer > 0f) continue;
+                        if (e.lastBlade == i && e.bladeTimer > 0f) continue;   // 같은 칼날은 한 번 지나갈 때 한 번만
                         Vector3 d = e.tr.position - bp;
                         d.y = 0f;
                         if (d.magnitude < e.radius + (bigBlade ? 1.2f : 0.6f))
                         {
-                            e.bladeTimer = 0.4f;
+                            e.bladeTimer = 0.3f;
+                            e.lastBlade = i;
                             DamageEnemy(e, (7f + 3f * lv) * (bigBlade ? 2f : 1f) * WMul(1), Hex("#f4f4f4"));
                             if (TraitC(1)) hp = Mathf.Min(maxHp, hp + 1f);
                         }
