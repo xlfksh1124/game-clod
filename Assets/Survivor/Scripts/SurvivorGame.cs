@@ -157,18 +157,18 @@ namespace Survivor
         {
             "날카로운 칼날", "빠른 손", "치명 일격",
             "튼튼한 몸", "강철 피부", "재생",
-            "바람 걸음", "자석", "황금 손", "지혜",
+            "바람 걸음", "자석", "황금 손", "지혜", "선행 학습",
         };
         static readonly string[] TreeDesc =
         {
             "공격력 +10%", "쿨타임 -6%", "치명타 +5% (2배 피해)",
             "최대 체력 +10%", "받는 피해 -5%", "초당 체력 0.3 회복",
-            "이동 속도 +5%", "시작 자석 범위 +0.5칸", "골드 획득 +15%", "경험치 획득 +10%",
+            "이동 속도 +5%", "시작 자석 범위 +0.5칸", "골드 획득 +15%", "경험치 획득 +10%", "시작할 때 레벨업 +1번",
         };
-        static readonly int[] TreeMax = { 5, 5, 5, 5, 5, 5, 5, 5, 5, 5 };
-        static readonly int[] TreeBaseCost = { 40, 60, 90, 40, 60, 90, 40, 60, 90, 120 };
-        static readonly int[] TreeCol = { 0, 0, 0, 1, 1, 1, 2, 2, 2, 2 };   // 공격 / 방어 / 유틸
-        static readonly int[] TreeRow = { 0, 1, 2, 0, 1, 2, 0, 1, 2, 3 };
+        static readonly int[] TreeMax = { 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 3 };
+        static readonly int[] TreeBaseCost = { 40, 60, 90, 40, 60, 90, 40, 60, 90, 120, 200 };
+        static readonly int[] TreeCol = { 0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 0 };   // 공격 / 방어 / 유틸
+        static readonly int[] TreeRow = { 0, 1, 2, 0, 1, 2, 0, 1, 2, 3, 3 };
         static readonly string[] TreeColName = { "공격", "방어", "유틸" };
         static readonly Color[] TreeColColor = { Hex("#e43b44"), Hex("#41a6f6"), Hex("#38b764") };
 
@@ -207,7 +207,7 @@ namespace Survivor
         // 영구 데이터
         int bankGold;
         float bestTime;
-        readonly int[] treeLv = new int[10];
+        readonly int[] treeLv = new int[11];
 
         // 입력
         bool joyActive;
@@ -221,7 +221,7 @@ namespace Survivor
         TextMesh stageInfo;
         GameObject titleScreen, treeScreen, hud, levelScreen, pauseScreen, overScreen, joyRoot;
         TextMesh titleBest, titleGold, treeGold, treeInfo;
-        readonly UIButton[] treeBtn = new UIButton[10];
+        readonly UIButton[] treeBtn = new UIButton[11];
         SpriteRenderer xpFill, hpFill;
         TextMesh timerText, killText, goldText, levelText;
         readonly UIButton[] cardBtn = new UIButton[3];
@@ -1017,6 +1017,21 @@ namespace Survivor
             gemTimer = 1f;
             nextBoss = StageBoss[stage];
             SetState(State.Playing);
+            // 스킬 트리 '선행 학습': 시작하자마자 레벨업을 그 수만큼
+            startLevelUps = treeLv[10];
+            NextStartLevelUp();
+        }
+
+        int startLevelUps;
+        bool NextStartLevelUp()
+        {
+            if (startLevelUps <= 0 || state != State.Playing) return false;
+            startLevelUps--;
+            lastXpCost = xpNeed;
+            level++;
+            xpNeed = Mathf.Round(5f + level * 3.5f + level * level * 0.35f);
+            OpenLevelUp();
+            return true;
         }
 
         void EndRun(bool survived)
@@ -2239,6 +2254,7 @@ namespace Survivor
             SetState(State.Playing);
             SpawnFloater(player.position + Vector3.up * 2.2f, "경험치 +" + back, Hex("#41a6f6"), 0.4f);
             xp += back;
+            if (NextStartLevelUp()) return;
             if (xp >= xpNeed) GainXp(0f);
         }
 
@@ -2262,6 +2278,7 @@ namespace Survivor
             }
             SetState(State.Playing);
             // 한 번에 여러 레벨이 오르면 이어서 고르기
+            if (NextStartLevelUp()) return;
             if (xp >= xpNeed) GainXp(0f);
         }
 
