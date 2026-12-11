@@ -291,7 +291,7 @@ namespace Survivor
             ground.GetComponent<Renderer>().sharedMaterial = Mat(Hex("#3f7d3a"));
             Destroy(ground.GetComponent<Collider>());
             var rnd = new System.Random(3);
-            Color[] grassShades = { Hex("#468a40"), Hex("#4c9444"), Hex("#3b7536"), Hex("#56a04a"), Hex("#427f3b") };
+            Color[] grassShades = { Hex("#3f7a38"), Hex("#42803b"), Hex("#45853d"), Hex("#488a40"), Hex("#4b8e42") };
             for (int x = -10; x <= 10; x++)
                 for (int z = -10; z <= 10; z++)
                 {
@@ -314,13 +314,14 @@ namespace Survivor
             Vector3 RandIn(float r) => new Vector3(Rand(-r, r), 0f, Rand(-r, r));
 
             // 맵 안: 드문드문 나무, 바위, 덤불, 그루터기, 폐허 (가운데는 비워 둬요)
-            string[] bigDeco = { "TreeRound", "TreeRound", "TreePine", "TreeDead", "Rock", "RockBig", "Bush", "Bush", "Stump", "Log", "Ruin" };
+            string[] bigDeco = { "TreeRound", "TreeDead", "Rock", "Rock", "RockBig", "Bush", "Bush", "Bush", "Stump", "Log", "Ruin" };
             for (int i = 0; i < 60; i++)
             {
                 var p = RandIn(ArenaHalf - 2f);
                 if (p.magnitude < 7f) continue;
                 string n = bigDeco[rnd.Next(bigDeco.Length)];
-                Deco(n, world, p, Rand(0.8f, 1.3f), Rand(0f, 360f));
+                bool tall = n.StartsWith("Tree");
+                Deco(n, world, p, tall ? Rand(0.65f, 0.85f) : Rand(0.8f, 1.3f), Rand(0f, 360f)); // 큰 나무는 화면을 가리지 않게 작게
             }
             // 바닥 장식: 풀, 꽃, 버섯 (그림자 없이 가볍게)
             string[] small = { "Grass", "Grass", "Grass", "Flowers", "Mushrooms" };
