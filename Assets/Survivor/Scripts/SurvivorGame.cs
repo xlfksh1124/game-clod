@@ -1572,7 +1572,16 @@ namespace Survivor
                 int pick = -1;
                 if (pool.Count > 0)
                 {
-                    int idx = UnityEngine.Random.Range(0, pool.Count);
+                    // 공격 기술(0~3)은 강화 기술보다 3배 잘 나와요
+                    float total = 0f;
+                    foreach (int c in pool) total += c <= 3 ? 3f : 1f;
+                    float roll = UnityEngine.Random.value * total;
+                    int idx = pool.Count - 1;
+                    for (int j = 0; j < pool.Count; j++)
+                    {
+                        roll -= pool[j] <= 3 ? 3f : 1f;
+                        if (roll <= 0f) { idx = j; break; }
+                    }
                     pick = pool[idx];
                     pool.RemoveAt(idx);
                 }
