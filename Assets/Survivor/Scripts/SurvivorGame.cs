@@ -85,6 +85,7 @@ namespace Survivor
         // 빨간 해골왕의 땅 가르기 검기
         class Slash { public Vector3 origin, dir; public float t, dmg, len; public Transform warn, wave; public bool hit, horse; }
         readonly List<Slash> slashes = new List<Slash>();
+        Material warnMat;
         const float SlashWarn = 1.0f, SlashLen = 20f, GridLen = 34f, SlashSpeed = 26f, HorseSpeed = 22f, SlashWidth = 1.7f;
         // 보스 등장 연출
         float bossIntroT;
@@ -2394,7 +2395,10 @@ namespace Survivor
         void CastSlashAt(Vector3 o, Vector3 dir, float extraWarn, bool horse = false)
         {
             float len = horse ? GridLen : SlashLen;
-            var warn = Prim(PrimitiveType.Cube, null, o + dir * (len / 2f) + Vector3.up * 0.03f, new Vector3(SlashWidth, 0.02f, len), Hex("#e43b44")).transform;
+            // 경고선은 독 웅덩이·용암보다 위에 떠서, 스스로 빛나게 해서 잘 보이게
+            var warn = Prim(PrimitiveType.Cube, null, o + dir * (len / 2f) + Vector3.up * 0.12f, new Vector3(SlashWidth, 0.02f, len), Hex("#e43b44")).transform;
+            if (warnMat == null) warnMat = GlowMat(Hex("#ff2d3d"), 1.6f);
+            warn.GetComponent<Renderer>().sharedMaterial = warnMat;
             warn.rotation = Quaternion.LookRotation(dir);
             warn.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
             slashes.Add(new Slash { origin = o, dir = dir, warn = warn, dmg = (horse ? 28f : 34f) * StageDmg(stage), t = -extraWarn, len = len, horse = horse });
