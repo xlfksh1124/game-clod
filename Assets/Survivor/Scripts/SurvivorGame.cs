@@ -24,16 +24,16 @@ namespace Survivor
         static readonly string[] StageName = { "고요한 숲", "저주받은 묘지 숲", "어둠의 심연" };
         static readonly string[] StageDesc =
         {
-            "낮의 숲. 슬라임이 많아요. 처음이라면 여기부터!",
+            "낮의 숲. 5분에 해골왕, 10분에 빨간 해골왕이 나와요.",
             "노을 진 숲. 해골이 일찍 나와요. 적이 더 단단해요.",
             "한밤의 숲. 모든 적이 강하고 보스가 자주 나와요.",
         };
-        static readonly float[] StageTime = { 300f, 420f, 600f };     // 5분, 7분, 10분
+        static readonly float[] StageTime = { 600f, 420f, 600f };     // 1스테이지는 10분 빨간 해골왕을 잡으면 클리어
         static readonly float[] StageHp = { 1f, 1.7f, 2.6f };         // 적 체력 배율
         static readonly float[] StageDmg = { 1f, 1.3f, 1.7f };        // 적 공격력 배율
         static readonly float[] StageSpawn = { 1f, 0.85f, 0.7f };     // 출현 간격 배율 (작을수록 많이)
         static readonly float[] StageGold = { 1f, 1.6f, 2.4f };       // 골드 배율
-        static readonly float[] StageBoss = { 120f, 105f, 90f };      // 보스 주기
+        static readonly float[] StageBoss = { 300f, 105f, 90f };      // 보스 주기 (1스테이지: 5분 해골왕, 10분 빨간 해골왕)
         static readonly float[] StageSky = { 0f, 0.33f, 0.62f };      // 시작 시간대 (0 낮, 0.33 노을, 0.66 밤)
         static readonly float[] StageClearBonus = { 300f, 600f, 1200f };
         static readonly Color[] StageColor = { Hex("#38b764"), Hex("#ef7d57"), Hex("#5d275d") };
@@ -54,7 +54,7 @@ namespace Survivor
             public Transform tr, model;
             public int kind;
             public float hp, maxHp, speed, dmg, radius, xp;
-            public float contactTimer, bladeTimer, punch, hop, slow, flash;
+            public float contactTimer, bladeTimer, punch, hop, slow, flash, atk = 2.5f;
             public Renderer[] rends;
             public Material[][] orig;
             public bool flashing;
@@ -71,7 +71,17 @@ namespace Survivor
         readonly List<Potion> potions = new List<Potion>();
         readonly List<PoisonPool> pools = new List<PoisonPool>();
         float potionTimer, shieldCd, lastXpCost;
-        bool pendingReflect;
+        bool pendingReflect, finalBossDead, kingKilled;
+        // 빨간 해골왕의 땅 가르기 검기
+        class Slash { public Vector3 origin, dir; public float t, dmg; public Transform warn, wave; public bool hit; }
+        readonly List<Slash> slashes = new List<Slash>();
+        const float SlashWarn = 1.0f, SlashLen = 20f, SlashSpeed = 26f, SlashWidth = 1.7f;
+        // 보스 등장 연출
+        float bossIntroT;
+        const float BossIntroLen = 2.8f;
+        Enemy bossIntroEnemy;
+        GameObject introBars;
+        TextMesh introName, introSub;
         Material flashMat;
         TextMesh skipLabel;
         Transform shieldFx;
@@ -86,12 +96,12 @@ namespace Survivor
         }
 
         // 적 종류: 슬라임, 박쥐, 고블린, 해골, 해골 왕(보스)
-        static readonly string[] EnemyModel = { "Slime", "Bat", "Goblin", "Skeleton", "SkeletonKing" };
-        static readonly float[] EnemyHp = { 12, 8, 26, 50, 2000 };
-        static readonly float[] EnemySpeed = { 2.2f, 4.3f, 3.0f, 2.3f, 2.7f };
-        static readonly float[] EnemyDmg = { 4, 4, 7, 11, 22 };
-        static readonly float[] EnemyXp = { 1, 1, 2, 3, 40 };
-        static readonly float[] EnemyRadius = { 0.55f, 0.45f, 0.5f, 0.5f, 1.4f };
+        static readonly string[] EnemyModel = { "Slime", "Bat", "Goblin", "Skeleton", "SkeletonKing", "SkeletonKing", "SkeletonKing" };  // 5: 빨간 해골왕 (색만 다름), 6: 엘리트 해골왕 (작은 쫄몹)
+        static readonly float[] EnemyHp = { 12, 8, 26, 50, 2000, 2600, 260 };
+        static readonly float[] EnemySpeed = { 2.2f, 4.3f, 3.0f, 2.3f, 2.7f, 3.0f, 2.6f };
+        static readonly float[] EnemyDmg = { 4, 4, 7, 11, 22, 30, 15 };
+        static readonly float[] EnemyXp = { 1, 1, 2, 3, 40, 80, 12 };
+        static readonly float[] EnemyRadius = { 0.55f, 0.45f, 0.5f, 0.5f, 1.4f, 1.7f, 0.9f };
 
         // 전투 중 레벨업 스킬
         // 0 마법 화살, 1 회전 칼날, 2 화염구, 3 번개, 4 공격력, 5 쿨타임, 6 이동 속도, 7 최대 체력, 8 자석, 9 독 포션, 10 무적 방패
@@ -732,7 +742,7 @@ namespace Survivor
                 bool clear = i < stageCleared;
                 string head = (i + 1) + " 스테이지  " + StageName[i] + (clear ? "   ★ 클리어" : "");
                 string info = open
-                    ? StageDesc[i] + "\n목표 " + FormatTime(StageTime[i]) + " 생존 · 골드 x" + StageGold[i].ToString("0.#", CultureInfo.InvariantCulture)
+                    ? StageDesc[i] + "\n목표 " + (i == 0 ? "빨간 해골왕 처치" : FormatTime(StageTime[i]) + " 생존") + " · 골드 x" + StageGold[i].ToString("0.#", CultureInfo.InvariantCulture)
                       + (stageBest[i] > 0 ? " · 최고 " + FormatTime(stageBest[i]) : "")
                     : "잠김 - " + i + " 스테이지를 먼저 깨야 해요";
                 b.label.text = head + "\n" + info;
@@ -931,6 +941,11 @@ namespace Survivor
             shieldFx = null;
             shieldCd = 0f;
             pendingReflect = false;
+            finalBossDead = false;
+            kingKilled = false;
+            foreach (var sl in slashes) { if (sl.warn != null) Destroy(sl.warn.gameObject); if (sl.wave != null) Destroy(sl.wave.gameObject); }
+            slashes.Clear();
+            EndBossIntro();
             foreach (var pl in pools) Destroy(pl.tr.gameObject);
             pools.Clear();
             foreach (var b in blades) if (b != null) Destroy(b.gameObject);
@@ -1021,7 +1036,8 @@ namespace Survivor
             FitUI();
             HandleInput();
 
-            if (state == State.Playing) UpdateRun(dt);
+            if (state == State.Playing && bossIntroT > 0f) UpdateBossIntro(dt);
+            else if (state == State.Playing) UpdateRun(dt);
             else if ((state == State.Title || state == State.Stage) && playerModel != null)
                 player.rotation = Quaternion.Euler(0f, Time.time * 30f, 0f);
 
@@ -1037,6 +1053,15 @@ namespace Survivor
         void UpdateCamera(float dt)
         {
             Vector3 focus = player != null ? player.position : Vector3.zero;
+            if (bossIntroT > 0f && bossIntroEnemy != null && bossIntroEnemy.tr != null)
+            {
+                // 보스를 비추고, 땅이 흔들려요
+                Vector3 bf = bossIntroEnemy.tr.position;
+                Vector3 bw = bf + new Vector3(0f, 6.5f, -9f) + UnityEngine.Random.insideUnitSphere * 0.25f * Mathf.Clamp01(bossIntroT / BossIntroLen);
+                cam.transform.position = Vector3.Lerp(cam.transform.position, bw, 1f - Mathf.Exp(-dt * 5f));
+                cam.transform.rotation = Quaternion.Slerp(cam.transform.rotation, Quaternion.LookRotation(bf + Vector3.up * 2.5f - cam.transform.position), 1f - Mathf.Exp(-dt * 6f));
+                return;
+            }
             Vector3 want = state == State.Title || state == State.Tree || state == State.Stage
                 ? focus + new Vector3(0f, 4.5f, -7f)
                 : focus + new Vector3(0f, 15f, -10f);
@@ -1185,6 +1210,7 @@ namespace Survivor
             UpdateWeapons(dt);
             UpdateEnemies(dt);
             UpdateBullets(dt);
+            UpdateSlashes(dt);
             if (pendingReflect)
             {
                 pendingReflect = false;
@@ -1201,16 +1227,23 @@ namespace Survivor
             }
             UpdatePickups(dt);
 
-            if (runTime >= WinTime) EndRun(true);
+            if (stage == 0 ? finalBossDead : runTime >= WinTime) EndRun(true);
         }
 
         void SpawnEnemies(float dt)
         {
             if (runTime >= nextBoss)
             {
-                nextBoss += StageBoss[stage];
-                SpawnEnemy(4);
-                ShowBanner("보스 등장! 해골 왕", Hex("#e43b44"));
+                if (stage == 0)
+                {
+                    if (nextBoss < 599f) { nextBoss = 600f; StartBossIntro(SpawnEnemy(4), "해골 왕", "숲의 무덤에서 깨어났다"); }
+                    else { nextBoss = float.MaxValue; StartBossIntro(SpawnEnemy(5), "빨간 해골왕", "쓰러뜨리면 스테이지 클리어!"); }
+                }
+                else
+                {
+                    nextBoss += StageBoss[stage];
+                    StartBossIntro(SpawnEnemy(4), "해골 왕", "");
+                }
             }
             spawnTimer -= dt;
             if (spawnTimer > 0f) return;
@@ -1227,11 +1260,18 @@ namespace Survivor
                 else if (runTime < 120f) kind = r < 0.65f ? 0 : 1;
                 else if (runTime < 240f) kind = r < 0.35f ? 0 : r < 0.6f ? 1 : 2;
                 else kind = r < 0.2f ? 0 : r < 0.4f ? 1 : r < 0.7f ? 2 : 3;
+                // 1스테이지: 해골왕을 한 번 잡았고 7분이 지나면 엘리트 해골왕이 쫄몹처럼 섞여 나와요
+                if (stage == 0 && kingKilled && runTime >= 420f && UnityEngine.Random.value < 0.06f)
+                {
+                    int elites = 0;
+                    foreach (var en in enemies) if (en.kind == 6) elites++;
+                    if (elites < 4) kind = 6;
+                }
                 SpawnEnemy(kind);
             }
         }
 
-        void SpawnEnemy(int kind)
+        Enemy SpawnEnemy(int kind)
         {
             float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
             Vector3 p = player.position + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * UnityEngine.Random.Range(15f, 19f);
@@ -1244,7 +1284,7 @@ namespace Survivor
             {
                 tr = tr,
                 kind = kind,
-                boss = kind == 4,
+                boss = kind == 4 || kind == 5,
                 maxHp = EnemyHp[kind] * scale * StageHp[stage],
                 speed = EnemySpeed[kind] * UnityEngine.Random.Range(0.9f, 1.1f),
                 dmg = EnemyDmg[kind] * (1f + runTime / 300f) * StageDmg[stage],
@@ -1253,11 +1293,16 @@ namespace Survivor
             };
             e.hp = e.maxHp;
             e.model = MakeModel(EnemyModel[kind], tr);
+            if (kind == 5) TintModel(e.model, new Color(1f, 0.35f, 0.4f));   // 빨간 해골왕
+            if (kind == 6) TintModel(e.model, new Color(0.75f, 0.8f, 1.15f)); // 엘리트: 푸르스름
+            if (kind == 6) e.model.localScale = Vector3.one * 1.5f;
             e.rends = e.model.GetComponentsInChildren<Renderer>();
             e.orig = new Material[e.rends.Length][];
             for (int r = 0; r < e.rends.Length; r++) e.orig[r] = e.rends[r].sharedMaterials;
-            if (e.boss) e.model.localScale = Vector3.one * 2.4f;
+            if (e.boss) e.model.localScale = Vector3.one * BossScale(kind);
+
             enemies.Add(e);
+            return e;
         }
 
         void UpdateEnemies(float dt)
@@ -1273,6 +1318,18 @@ namespace Survivor
                 e.slow -= dt;
                 e.flash -= dt;
                 SetFlash(e, e.flash > 0f);
+                if (e.kind == 5)
+                {
+                    e.atk -= dt;
+                    if (e.atk <= 0f)
+                    {
+                        bool rage = e.hp < e.maxHp * 0.5f;
+                        e.atk = rage ? 2.6f : 3.6f;
+                        Vector3 aim = dir.sqrMagnitude > 0f ? dir : Vector3.forward;
+                        if (rage) { for (int sIdx = -1; sIdx <= 1; sIdx++) CastSlash(e, Quaternion.Euler(0f, sIdx * 28f, 0f) * aim); }
+                        else CastSlash(e, aim);
+                    }
+                }
                 e.tr.position += dir * e.speed * (e.slow > 0f ? 0.5f : 1f) * dt;
                 if (dir.sqrMagnitude > 0f) e.tr.rotation = Quaternion.LookRotation(dir);
                 e.contactTimer -= dt;
@@ -1304,7 +1361,7 @@ namespace Survivor
                 // 통통 튀는 움직임, 맞았을 때 찌그러짐
                 e.hop += dt * (e.kind == 1 ? 14f : 8f);
                 e.punch = Mathf.MoveTowards(e.punch, 0f, dt * 6f);
-                float baseS = e.boss ? 2.4f : 1f;
+                float baseS = e.boss ? BossScale(e.kind) : e.kind == 6 ? 1.5f : 1f;
                 float squash = 1f + e.punch * 0.3f;
                 e.model.localScale = new Vector3(baseS * squash, baseS / squash, baseS * squash);
                 e.model.localPosition = new Vector3(0f, e.kind == 1 ? Mathf.Sin(e.hop) * 0.2f : Mathf.Abs(Mathf.Sin(e.hop)) * 0.12f, 0f);
@@ -1373,6 +1430,144 @@ namespace Survivor
             return best;
         }
 
+        void CastSlash(Enemy boss, Vector3 dir)
+        {
+            dir.y = 0f;
+            dir.Normalize();
+            Vector3 o = boss.tr.position;
+            var warn = Prim(PrimitiveType.Cube, null, o + dir * (SlashLen / 2f) + Vector3.up * 0.03f, new Vector3(SlashWidth, 0.02f, SlashLen), Hex("#e43b44")).transform;
+            warn.rotation = Quaternion.LookRotation(dir);
+            warn.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+            slashes.Add(new Slash { origin = o, dir = dir, warn = warn, dmg = 34f * StageDmg[stage] });
+            boss.punch = 1f;
+            Play(sndHurt, 0.25f);
+        }
+
+        void UpdateSlashes(float dt)
+        {
+            for (int i = slashes.Count - 1; i >= 0; i--)
+            {
+                var sl = slashes[i];
+                sl.t += dt;
+                if (sl.t < SlashWarn)
+                {
+                    // 경고: 바닥의 빨간 줄이 깜빡여요
+                    float blink = 0.5f + 0.5f * Mathf.Sin(sl.t * 30f);
+                    sl.warn.localScale = new Vector3(SlashWidth * (0.6f + 0.4f * sl.t / SlashWarn) * (0.85f + 0.15f * blink), 0.02f, SlashLen);
+                    continue;
+                }
+                if (sl.wave == null)
+                {
+                    sl.wave = Prim(PrimitiveType.Cube, null, sl.origin, new Vector3(SlashWidth * 1.3f, 1.6f, 0.5f), Hex("#ffd0d0")).transform;
+                    sl.wave.rotation = Quaternion.LookRotation(sl.dir);
+                    sl.wave.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+                    Play(sndBoom, 0.6f);
+                }
+                float dist = (sl.t - SlashWarn) * SlashSpeed;
+                Vector3 wp = sl.origin + sl.dir * dist;
+                sl.wave.position = wp + Vector3.up * 0.8f;
+                if ((int)(dist / 1.5f) != (int)((dist - SlashSpeed * dt) / 1.5f)) Burst(wp + Vector3.up * 0.2f, 0.9f, Hex("#e43b44")); // 갈라지는 바닥
+                if (!sl.hit && player != null)
+                {
+                    Vector3 rel = player.position - sl.origin;
+                    rel.y = 0f;
+                    float along = Vector3.Dot(rel, sl.dir);
+                    float side = Mathf.Abs(Vector3.Dot(rel, new Vector3(sl.dir.z, 0f, -sl.dir.x)));
+                    if (side < SlashWidth * 0.6f && along > dist - 1.2f && along < dist + 0.6f && along < SlashLen)
+                    {
+                        sl.hit = true;
+                        HurtPlayer(sl.dmg);
+                    }
+                }
+                if (dist >= SlashLen)
+                {
+                    Destroy(sl.warn.gameObject);
+                    Destroy(sl.wave.gameObject);
+                    slashes.RemoveAt(i);
+                }
+            }
+        }
+
+        static float BossScale(int kind) => kind == 5 ? 2.9f : 2.4f;
+
+        void TintModel(Transform model, Color tint)
+        {
+            foreach (var r in model.GetComponentsInChildren<Renderer>())
+            {
+                var mats = r.materials; // 복사본이라 원래 모델은 그대로
+                foreach (var m in mats) m.color = new Color(m.color.r * tint.r, m.color.g * tint.g, m.color.b * tint.b, m.color.a);
+                r.materials = mats;
+            }
+        }
+
+        void StartBossIntro(Enemy boss, string name, string sub)
+        {
+            bossIntroEnemy = boss;
+            bossIntroT = BossIntroLen;
+            boss.model.localPosition = new Vector3(0f, -4f, 0f);
+            Play(sndBoom, 0.9f);
+            Play(sndHurt, 0.6f);
+            if (introBars == null)
+            {
+                introBars = Group("BossIntro", uiRoot).gameObject;
+                var t = introBars.transform;
+                Box(t, new Vector2(0f, 0f), new Vector2(40f, 40f), new Color(0.3f, 0f, 0.02f, 0.18f), 70);
+                var top = Box(t, Vector2.zero, new Vector2(40f, 1.6f), Color.black, 71);
+                top.name = "TopBar";
+                var bot = Box(t, Vector2.zero, new Vector2(40f, 1.6f), Color.black, 71);
+                bot.name = "BottomBar";
+                introName = Text(t, "", new Vector2(0f, -3.2f), 1.0f, Hex("#e43b44"), TextAnchor.MiddleCenter, 72);
+                introSub = Text(t, "", new Vector2(0f, -4.2f), 0.34f, Hex("#f4f4f4"), TextAnchor.MiddleCenter, 72);
+            }
+            introBars.SetActive(true);
+            introName.text = name;
+            introName.color = boss.kind == 5 ? Hex("#ff4d6d") : Hex("#e43b44");
+            introSub.text = sub;
+            joyActive = false;
+            joyRoot.SetActive(false);
+        }
+
+        void UpdateBossIntro(float dt)
+        {
+            bossIntroT -= dt;
+            float k = 1f - Mathf.Clamp01(bossIntroT / BossIntroLen);   // 0 → 1
+            if (bossIntroEnemy != null && bossIntroEnemy.model != null)
+            {
+                // 땅속에서 솟아올라요
+                float rise = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(k / 0.55f));
+                bossIntroEnemy.model.localPosition = new Vector3(0f, Mathf.Lerp(-4f, 0f, rise), 0f);
+                if (bossIntroEnemy.tr != null && player != null)
+                {
+                    Vector3 to = player.position - bossIntroEnemy.tr.position;
+                    to.y = 0f;
+                    if (to.sqrMagnitude > 0.01f) bossIntroEnemy.tr.rotation = Quaternion.LookRotation(to);
+                }
+                if (k > 0.55f && k - dt / BossIntroLen <= 0.55f) { Burst(bossIntroEnemy.tr.position + Vector3.up, 4f, Hex("#c0cbdc")); Play(sndBoom, 1f); }
+            }
+            if (introBars != null)
+            {
+                float bar = Mathf.Min(Mathf.Clamp01(k / 0.15f), Mathf.Clamp01((1f - k) / 0.12f));
+                foreach (Transform c in introBars.transform)
+                {
+                    if (c.name == "TopBar") c.localPosition = new Vector3(0f, uiH + 0.8f - 1.6f * bar, 0f);
+                    else if (c.name == "BottomBar") c.localPosition = new Vector3(0f, -uiH - 0.8f + 1.6f * bar, 0f);
+                }
+                float txt = Mathf.Clamp01((k - 0.35f) / 0.15f) * Mathf.Clamp01((1f - k) / 0.12f);
+                introName.transform.localScale = Vector3.one * (1f + 0.4f * (1f - Mathf.Clamp01((k - 0.35f) / 0.1f)));
+                var c1 = introName.color; c1.a = txt; introName.color = c1;
+                var c2 = introSub.color; c2.a = txt; introSub.color = c2;
+            }
+            if (bossIntroT <= 0f) EndBossIntro();
+        }
+
+        void EndBossIntro()
+        {
+            bossIntroT = 0f;
+            if (bossIntroEnemy != null && bossIntroEnemy.model != null) bossIntroEnemy.model.localPosition = Vector3.zero;
+            bossIntroEnemy = null;
+            if (introBars != null) introBars.SetActive(false);
+        }
+
         void SetFlash(Enemy e, bool on)
         {
             if (e.flashing == on || e.rends == null) return;
@@ -1410,6 +1605,8 @@ namespace Survivor
 
         void KillEnemy(Enemy e)
         {
+            if (e.kind == 4) kingKilled = true;
+            if (e.kind == 5) { finalBossDead = true; ShowBanner("빨간 해골왕 처치!", Hex("#ffcd75")); }
             enemies.Remove(e);
             kills++;
             Vector3 p = e.tr.position;
