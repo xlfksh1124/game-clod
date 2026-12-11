@@ -75,7 +75,7 @@ namespace Survivor
         // 검 조종술: 0 대기(주인공 곁), 1 추격, 2 귀환
         class FlySword { public Transform tr; public int mode; public Enemy target; public float wait; }
         readonly List<FlySword> swords = new List<FlySword>();
-        static int SwordCount(int lv) => lv >= SkillMax ? 5 : lv >= 3 ? 2 : lv > 0 ? 1 : 0;
+        static int SwordCount(int lv) => lv >= SkillMax ? 6 : lv;   // 레벨마다 1자루씩, 특성이면 6자루
         bool pendingReflect, finalBossDead, kingKilled;
         // 빨간 해골왕의 땅 가르기 검기
         class Slash { public Vector3 origin, dir; public float t, dmg, len; public Transform warn, wave; public bool hit, horse; }
@@ -146,7 +146,7 @@ namespace Survivor
             "끌어당기는 범위 +5칸",
             "독 데미지 2배, 웅덩이 위 적은 절반 속도",
             "막을 때 주변 적에게 큰 피해를 주고 밀쳐내요",
-            "검 5자루가 2배 빠르게 날아다녀요",
+            "검 6자루가 훨씬 빠르게 날아다녀요",
         };
         bool Trait(int skill) => skillLv[skill] >= SkillMax;
         static bool IsAttackSkill(int i) => i <= 3 || i == 9 || i == 11;
@@ -1916,7 +1916,7 @@ namespace Survivor
             }
             if (want == 0) return;
             bool trait = lv >= SkillMax;
-            float speed = (trait ? 34f : 17f) + lv;
+            float speed = (22f + 3f * lv) * (trait ? 1.6f : 1f);
             float dmg = 14f + 6f * lv;
             for (int i = 0; i < swords.Count; i++)
             {
@@ -1963,9 +1963,9 @@ namespace Survivor
                 else
                 {
                     Vector3 to = home - sw.tr.position;
-                    sw.tr.position += to.normalized * Mathf.Min(to.magnitude, speed * 1.2f * dt);
+                    sw.tr.position += to.normalized * Mathf.Min(to.magnitude, speed * 1.4f * dt);
                     if (to.sqrMagnitude > 0.01f) sw.tr.rotation = Quaternion.LookRotation(to);
-                    if (to.magnitude < 0.3f) { sw.mode = 0; sw.wait = trait ? 0.05f : 0.25f; }
+                    if (to.magnitude < 0.6f) { sw.mode = 0; sw.wait = trait ? 0.02f : Mathf.Max(0.04f, 0.14f - 0.025f * lv); }
                 }
             }
         }
