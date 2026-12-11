@@ -56,6 +56,7 @@ namespace Survivor
             public float hp, maxHp, speed, dmg, radius, xp;
             public float contactTimer, bladeTimer, punch, hop, slow, flash, atk = 2.5f;
             public int pattern;
+            public float stun;
             public Renderer[] rends;
             public Material[][] orig;
             public bool flashing;
@@ -68,14 +69,14 @@ namespace Survivor
         class Fx { public Transform tr; public float life, maxLife; public Vector3 from, to; }
         class Fireball { public Transform tr; public Vector3 start, target; public float t, dmg, radius; }
         class Potion { public Transform tr; public Vector3 start, target; public float t; }
-        class PoisonPool { public Transform tr; public Transform bubble; public Vector3 pos; public float radius, life, maxLife, tick, dmg; }
+        class PoisonPool { public Transform tr; public Transform bubble; public Vector3 pos; public float radius, life, maxLife, tick, dmg; public bool slows, bomb; public Color col; }
         readonly List<Potion> potions = new List<Potion>();
         readonly List<PoisonPool> pools = new List<PoisonPool>();
         float potionTimer, shieldCd, lastXpCost;
         // 검 조종술: 0 대기(주인공 곁), 1 추격, 2 귀환
-        class FlySword { public Transform tr; public int mode; public Enemy target; public float wait; public HashSet<Enemy> pierced = new HashSet<Enemy>(); }
+        class FlySword { public Transform tr; public int mode; public Enemy target; public float wait; public int bounces; public HashSet<Enemy> pierced = new HashSet<Enemy>(); }
         readonly List<FlySword> swords = new List<FlySword>();
-        static int SwordCount(int lv) => lv >= AttackMax ? 9 : lv;   // 레벨마다 1자루씩, 특성(8레벨)이면 9자루
+        static int SwordCount(int lv) => Mathf.Min(lv, AttackMax - 1);   // 레벨마다 1자루씩 (특성은 UpdateSwords에서)
         bool pendingReflect, finalBossDead, kingKilled;
         // 빨간 해골왕의 땅 가르기 검기
         class Slash { public Vector3 origin, dir; public float t, dmg, len; public Transform warn, wave; public bool hit, horse; }
@@ -150,7 +151,36 @@ namespace Survivor
         };
         static int SkillMaxOf(int skill) => IsAttackSkill(skill) ? AttackMax : skill == 5 ? 3 : SkillMax;   // 공격 기술 8레벨, 시간의 모래 3레벨, 나머지 5레벨
         static bool IsPassive(int skill) => skill >= 4 && skill <= 8;   // 패시브(힘의 반지~자석 목걸이)는 5레벨이 끝, 특성 없음
-        bool Trait(int skill) => !IsPassive(skill) && skillLv[skill] >= SkillMaxOf(skill);
+        // 공격 기술은 8레벨에 특성 A/B 중 하나를 골라요 (0 아직, 1 A, 2 B). 무적 방패는 5레벨에 특성 A 자동
+        readonly int[] traitPick = new int[SkillName.Length];
+        bool Trait(int skill) => !IsPassive(skill) && skillLv[skill] >= SkillMaxOf(skill) && (!IsAttackSkill(skill) || traitPick[skill] == 1);
+        bool TraitB(int skill) => IsAttackSkill(skill) && skillLv[skill] >= SkillMaxOf(skill) && traitPick[skill] == 2;
+        static readonly string[] TraitNameB = { "저격", "거대 칼날", "대폭발", "천둥", "", "", "", "", "", "독안개", "", "대검" };
+        static readonly string[] TraitDescB =
+        {
+            "화살 1발, 데미지 3배, 적 5마리 관통",
+            "칼날이 2배 크고 데미지 2배",
+            "폭발 범위 2배, 데미지 1.5배",
+            "번개 데미지 1.5배, 맞은 적 1초 기절",
+            "", "", "", "", "",
+            "웅덩이 크기 2배, 지속 시간 2배",
+            "",
+            "거대한 검 3자루, 데미지 3배, 맞으면 주변까지 베요",
+        };
+        bool TraitC(int skill) => IsAttackSkill(skill) && skillLv[skill] >= SkillMaxOf(skill) && traitPick[skill] == 3;
+        static readonly string[] TraitNameC = { "확산", "흡혈 칼날", "불바다", "번개 사슬", "", "", "", "", "", "독 폭탄", "", "회오리 검" };
+        static readonly string[] TraitDescC =
+        {
+            "8방향으로 화살을 한꺼번에 쏴요",
+            "칼날로 벨 때마다 체력 1 회복",
+            "폭발한 자리에 3초 동안 불바닥이 남아요",
+            "번개가 주변 적 2마리에게 튕겨요",
+            "", "", "", "", "",
+            "웅덩이가 사라질 때 크게 폭발해요",
+            "",
+            "검이 3번 연달아 다른 적을 베고 돌아와요",
+        };
+        int traitPickSkill = -1;   // 특성 고르는 중인 기술
         static bool IsAttackSkill(int i) => i <= 3 || i == 9 || i == 11;
         const int SkillMax = 5;
         const int AttackMax = 8;   // 공격 기술 만렙 (만렙에 특성)
@@ -1039,6 +1069,8 @@ namespace Survivor
             reviveLeft = true; // 한 판에 한 번 부활할 수 있어요
 
             Array.Clear(skillLv, 0, skillLv.Length);
+            Array.Clear(traitPick, 0, traitPick.Length);
+            traitPickSkill = -1;
             skillLv[0] = 1; // 시작 무기: 마법 화살
             level = 1;
             xp = 0f;
@@ -1443,7 +1475,8 @@ namespace Survivor
                         }
                     }
                 }
-                e.tr.position += dir * e.speed * (e.slow > 0f ? 0.5f : 1f) * dt;
+                e.stun -= dt;
+                e.tr.position += dir * e.speed * (e.slow > 0f ? 0.5f : 1f) * (e.stun > 0f ? 0f : 1f) * dt;
                 if (dir.sqrMagnitude > 0f) e.tr.rotation = Quaternion.LookRotation(dir);
                 e.contactTimer -= dt;
                 e.bladeTimer -= dt;
@@ -1786,14 +1819,17 @@ namespace Survivor
                     if (target != null)
                     {
                         arrowTimer = (Trait(0) ? 0.35f : 0.7f) * cdMul;
-                        int shots = 1 + (lv >= 2 ? 1 : 0) + (lv >= 4 ? 1 : 0) + (lv >= 6 ? 1 : 0);
+                        bool snipe = TraitB(0);
+                        int shots = snipe ? 1 : 1 + (lv >= 2 ? 1 : 0) + (lv >= 4 ? 1 : 0) + (lv >= 6 ? 1 : 0);
                         Vector3 baseDir = target.tr.position - player.position;
                         baseDir.y = 0f;
                         baseDir.Normalize();
+                        bool fan = TraitC(0);
+                        if (fan) shots = 8;
                         for (int s = 0; s < shots; s++)
                         {
-                            float spread = (s - (shots - 1) / 2f) * 12f;
-                            FireArrow(Quaternion.Euler(0f, spread, 0f) * baseDir, 10f + 5f * lv, lv >= 5 ? 2 : lv >= 3 ? 1 : 0);
+                            float spread = fan ? s * 45f : (s - (shots - 1) / 2f) * 12f;
+                            FireArrow(Quaternion.Euler(0f, spread, 0f) * baseDir, (10f + 5f * lv) * (snipe ? 3f : 1f), snipe ? 5 : lv >= 5 ? 2 : lv >= 3 ? 1 : 0);
                         }
                         Play(sndShoot, 0.25f);
                     }
@@ -1802,7 +1838,8 @@ namespace Survivor
 
             // 1. 회전 칼날
             lv = skillLv[1];
-            int bladeCount = lv >= AttackMax ? 10 : lv > 0 ? lv + 1 : 0;
+            int bladeCount = Trait(1) ? 10 : lv > 0 ? Mathf.Min(lv, AttackMax - 1) + 1 : 0;
+            bool bigBlade = TraitB(1);
             while (blades.Count < bladeCount)
             {
                 var b = Prim(PrimitiveType.Cube, null, Vector3.zero, new Vector3(0.18f, 0.12f, 1.1f), Hex("#f4f4f4")).transform;
@@ -1811,24 +1848,26 @@ namespace Survivor
             }
             if (bladeCount > 0)
             {
-                bladeAngle += dt * (2.6f + 0.2f * lv) * (lv >= AttackMax ? 2f : 1f);
-                float radius = 2.1f + 0.15f * lv + (lv >= AttackMax ? 0.8f : 0f);
+                bladeAngle += dt * (2.6f + 0.2f * lv) * (Trait(1) ? 2f : 1f);
+                float radius = 2.1f + 0.15f * lv + (Trait(1) ? 0.8f : bigBlade ? 0.6f : 0f);
                 for (int i = 0; i < blades.Count; i++)
                 {
                     float a = bladeAngle + i * Mathf.PI * 2f / blades.Count;
                     Vector3 bp = player.position + new Vector3(Mathf.Cos(a) * radius, 0.9f, Mathf.Sin(a) * radius);
                     blades[i].position = bp;
                     blades[i].rotation = Quaternion.Euler(0f, -a * Mathf.Rad2Deg, 0f);
+                    blades[i].localScale = bigBlade ? new Vector3(0.36f, 0.24f, 2.2f) : new Vector3(0.18f, 0.12f, 1.1f);
                     for (int j = enemies.Count - 1; j >= 0; j--)
                     {
                         var e = enemies[j];
                         if (e.bladeTimer > 0f) continue;
                         Vector3 d = e.tr.position - bp;
                         d.y = 0f;
-                        if (d.magnitude < e.radius + 0.6f)
+                        if (d.magnitude < e.radius + (bigBlade ? 1.2f : 0.6f))
                         {
                             e.bladeTimer = 0.4f;
-                            DamageEnemy(e, 7f + 3f * lv, Hex("#f4f4f4"));
+                            DamageEnemy(e, (7f + 3f * lv) * (bigBlade ? 2f : 1f), Hex("#f4f4f4"));
+                            if (TraitC(1)) hp = Mathf.Min(maxHp, hp + 1f);
                         }
                     }
                 }
@@ -1845,13 +1884,14 @@ namespace Survivor
                     if (target != null)
                     {
                         fireTimer = Mathf.Max(0.9f, 3.2f - 0.28f * lv) * cdMul;
-                        int balls = lv >= AttackMax ? 3 : 1;
+                        int balls = Trait(2) ? 3 : 1;
+                        bool bigBoom = TraitB(2);
                         var fbTargets = NearestList(10f, balls);
                         for (int fb = 0; fb < balls; fb++)
                         {
                             var tgt = fbTargets.Count > 0 ? fbTargets[fb % fbTargets.Count] : target;
                             var ball = Prim(PrimitiveType.Sphere, null, player.position + Vector3.up, Vector3.one * 0.5f, Hex("#ef7d57")).transform;
-                            fireballs.Add(new Fireball { tr = ball, start = player.position + Vector3.up, target = tgt.tr.position, dmg = 22f + 10f * lv, radius = 1.9f + 0.3f * lv });
+                            fireballs.Add(new Fireball { tr = ball, start = player.position + Vector3.up, target = tgt.tr.position, dmg = (22f + 10f * lv) * (bigBoom ? 1.5f : 1f), radius = (1.9f + 0.3f * lv) * (bigBoom ? 2f : 1f) });
                         }
                     }
                 }
@@ -1865,7 +1905,8 @@ namespace Survivor
                 if (boltTimer <= 0f && enemies.Count > 0)
                 {
                     boltTimer = Mathf.Max(0.8f, 2.4f - 0.18f * lv) * cdMul;
-                    int strikes = lv >= AttackMax ? 12 : lv;
+                    int strikes = Trait(3) ? 12 : lv;
+                    bool thunder = TraitB(3);
                     var boltTargets = NearestList(11f, strikes);   // 가까운 적부터
                     for (int s = 0; s < strikes && boltTargets.Count > 0; s++)
                     {
@@ -1873,7 +1914,28 @@ namespace Survivor
                         if (e.hp <= 0f) continue;
                         var bolt = Prim(PrimitiveType.Cube, null, e.tr.position + Vector3.up * 4f, new Vector3(0.25f, 8f, 0.25f), Hex("#fff4a0")).transform;
                         fxs.Add(new Fx { tr = bolt, life = 0.18f, maxLife = 0.18f, from = bolt.localScale, to = new Vector3(0.02f, 8f, 0.02f) });
-                        DamageEnemy(e, 18f + 9f * lv, Hex("#ffcd75"));
+                        if (thunder) e.stun = 1f;
+                        Vector3 hitPos = e.tr.position;
+                        float boltDmg = (18f + 9f * lv) * (thunder ? 1.5f : 1f);
+                        DamageEnemy(e, boltDmg, Hex("#ffcd75"));
+                        if (TraitC(3))
+                        {
+                            // 번개 사슬: 주변 적 2마리에게 튕겨요
+                            var chain = new List<Enemy>();
+                            foreach (var en in enemies)
+                            {
+                                if (en == e || en.hp <= 0f) continue;
+                                if ((en.tr.position - hitPos).sqrMagnitude < 16f) chain.Add(en);
+                            }
+                            chain.Sort((x, y) => (x.tr.position - hitPos).sqrMagnitude.CompareTo((y.tr.position - hitPos).sqrMagnitude));
+                            for (int c = 0; c < chain.Count && c < 2; c++)
+                            {
+                                var link = Prim(PrimitiveType.Cube, null, (hitPos + chain[c].tr.position) / 2f + Vector3.up, new Vector3(0.12f, 0.12f, (chain[c].tr.position - hitPos).magnitude), Hex("#fff4a0")).transform;
+                                link.rotation = Quaternion.LookRotation(chain[c].tr.position - hitPos);
+                                fxs.Add(new Fx { tr = link, life = 0.15f, maxLife = 0.15f, from = link.localScale, to = new Vector3(0.01f, 0.01f, link.localScale.z) });
+                                DamageEnemy(chain[c], boltDmg * 0.7f, Hex("#ffcd75"));
+                            }
+                        }
                     }
                     Play(sndBoom, 0.3f);
                 }
@@ -1913,13 +1975,9 @@ namespace Survivor
                 pt.tr.Rotate(400f * dt, 0f, 250f * dt);
                 if (pt.t < 1f) continue;
                 int plv = Mathf.Max(1, skillLv[9]);
-                float rad = 1.6f + 0.2f * plv;
-                var puddle = Prim(PrimitiveType.Cylinder, null, pt.target + Vector3.up * 0.03f, new Vector3(rad * 2f, 0.02f, rad * 2f), Hex("#5aa83a")).transform;
-                puddle.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
-                var bub = Prim(PrimitiveType.Cylinder, puddle, new Vector3(0f, 0.6f, 0f), new Vector3(0.7f, 1f, 0.7f), Hex("#a8f060")).transform;
-                bub.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
-                float life = 3f + 0.4f * plv;
-                pools.Add(new PoisonPool { tr = puddle, bubble = bub, pos = pt.target, radius = rad, life = life, maxLife = life, tick = 0f, dmg = (4f + 2.5f * plv) * (plv >= AttackMax ? 2f : 1f) });
+                float rad = (1.6f + 0.2f * plv) * (TraitB(9) ? 2f : 1f);
+                float life = (3f + 0.4f * plv) * (TraitB(9) ? 2f : 1f);
+                SpawnPool(pt.target, rad, life, (4f + 2.5f * plv) * (Trait(9) ? 2f : 1f), Hex("#5aa83a"), Hex("#a8f060"), Trait(9), TraitC(9));
                 Burst(pt.target + Vector3.up * 0.3f, 1.2f, Hex("#8fdc4a"));
                 Destroy(pt.tr.gameObject);
                 potions.RemoveAt(i);
@@ -1940,11 +1998,25 @@ namespace Survivor
                         var e = enemies[j];
                         Vector3 d = e.tr.position - pl.pos;
                         d.y = 0f;
-                        if (d.magnitude < pl.radius + e.radius * 0.5f) { if (Trait(9)) e.slow = 0.6f; DamageEnemy(e, pl.dmg, Hex("#8fdc4a")); }
+                        if (d.magnitude < pl.radius + e.radius * 0.5f) { if (pl.slows) e.slow = 0.6f; DamageEnemy(e, pl.dmg, pl.col); }
                     }
                 }
                 if (pl.life <= 0f)
                 {
+                    if (pl.bomb)
+                    {
+                        // 독 폭탄: 사라질 때 크게 터져요
+                        var boomList = new List<Enemy>();
+                        foreach (var en in enemies)
+                        {
+                            Vector3 dd = en.tr.position - pl.pos;
+                            dd.y = 0f;
+                            if (en.hp > 0f && dd.magnitude < pl.radius * 1.3f + en.radius) boomList.Add(en);
+                        }
+                        foreach (var en in boomList) DamageEnemy(en, pl.dmg * 8f, Hex("#a8f060"));
+                        Burst(pl.pos + Vector3.up * 0.4f, pl.radius * 1.3f, Hex("#8fdc4a"));
+                        Play(sndBoom, 0.5f);
+                    }
                     Destroy(pl.tr.gameObject);
                     pools.RemoveAt(i);
                 }
@@ -1960,6 +2032,7 @@ namespace Survivor
                 if (f.t < 1f) continue;
                 Burst(f.target + Vector3.up * 0.3f, f.radius, Hex("#ef7d57"));
                 Play(sndBoom, 0.4f);
+                if (TraitC(2)) SpawnPool(f.target, f.radius * 0.8f, 3f, f.dmg * 0.15f, Hex("#c0402a"), Hex("#ffb060"), false, false);
                 for (int j = enemies.Count - 1; j >= 0; j--)
                 {
                     var e = enemies[j];
@@ -1972,9 +2045,25 @@ namespace Survivor
             }
         }
 
+        void SpawnPool(Vector3 pos, float rad, float life, float dmg, Color col, Color inner, bool slows, bool bomb)
+        {
+            var puddle = Prim(PrimitiveType.Cylinder, null, pos + Vector3.up * 0.03f, new Vector3(rad * 2f, 0.02f, rad * 2f), col).transform;
+            puddle.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+            var bub = Prim(PrimitiveType.Cylinder, puddle, new Vector3(0f, 0.6f, 0f), new Vector3(0.7f, 1f, 0.7f), inner).transform;
+            bub.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+            pools.Add(new PoisonPool { tr = puddle, bubble = bub, pos = pos, radius = rad, life = life, maxLife = life, tick = 0f, dmg = dmg, slows = slows, bomb = bomb, col = inner });
+        }
+
         void UpdateSwords(float dt, int lv)
         {
-            int want = SwordCount(lv);
+            bool giant = TraitB(11);
+            int want = Trait(11) ? 9 : giant ? 3 : SwordCount(lv);
+            while (swords.Count > want)
+            {
+                var last = swords[swords.Count - 1];
+                if (last.tr != null) Destroy(last.tr.gameObject);
+                swords.RemoveAt(swords.Count - 1);
+            }
             while (swords.Count < want)
             {
                 var g = new GameObject("FlySword").transform;
@@ -1986,12 +2075,13 @@ namespace Survivor
                 swords.Add(new FlySword { tr = g, wait = 0.2f * swords.Count });
             }
             if (want == 0) return;
-            bool trait = lv >= AttackMax;
+            bool trait = Trait(11);
             float speed = (11f + 2f * lv) * (trait ? 1.6f : 1f);
-            float dmg = 14f + 6f * lv;
+            float dmg = (14f + 6f * lv) * (giant ? 3f : 1f);
             for (int i = 0; i < swords.Count; i++)
             {
                 var sw = swords[i];
+                sw.tr.localScale = Vector3.one * (giant ? 3f : 1f);
                 // 주인공 곁에 둥둥 떠 있는 자리
                 float a = runTime * 1.5f + i * Mathf.PI * 2f / swords.Count;
                 Vector3 home = player.position + new Vector3(Mathf.Cos(a) * 0.9f, 1.7f + 0.15f * Mathf.Sin(runTime * 3f + i), Mathf.Sin(a) * 0.9f);
@@ -2012,7 +2102,7 @@ namespace Survivor
                             foreach (var o in swords) if (o != sw && o.target == cand) { taken = true; break; }
                             if (!taken) { pick = cand; break; }
                         }
-                        if (pick != null) { sw.target = pick; sw.mode = 1; sw.pierced.Clear(); }
+                        if (pick != null) { sw.target = pick; sw.mode = 1; sw.pierced.Clear(); sw.bounces = 0; }
                         else sw.wait = 0.05f;
                     }
                 }
@@ -2026,13 +2116,40 @@ namespace Survivor
                     Vector3 to = tp - sw.tr.position;
                     sw.tr.position += to.normalized * Mathf.Min(to.magnitude, speed * dt);
                     if (to.sqrMagnitude > 0.01f) sw.tr.rotation = Quaternion.LookRotation(to);
-                    if (to.magnitude < 0.5f + sw.target.radius * 0.6f)
+                    if (to.magnitude < (giant ? 1.2f : 0.5f) + sw.target.radius * 0.6f)
                     {
                         var hitTarget = sw.target;
                         sw.target = null;
                         sw.mode = 2;
                         Burst(sw.tr.position, 0.7f, Hex("#e6f6ff"));
                         if (!sw.pierced.Contains(hitTarget)) { sw.pierced.Add(hitTarget); DamageEnemy(hitTarget, dmg, Hex("#9cdcff")); }
+                        if (giant)
+                        {
+                            // 대검: 맞은 자리 주변도 베요
+                            Vector3 hp0 = sw.tr.position;
+                            var around = new List<Enemy>();
+                            foreach (var en in enemies)
+                            {
+                                Vector3 dd = en.tr.position - hp0;
+                                dd.y = 0f;
+                                if (en.hp > 0f && !sw.pierced.Contains(en) && dd.magnitude < 2.2f + en.radius) around.Add(en);
+                            }
+                            foreach (var en in around) { sw.pierced.Add(en); DamageEnemy(en, dmg * 0.6f, Hex("#9cdcff")); }
+                            Burst(hp0, 2.2f, Hex("#9cdcff"));
+                        }
+                        if (TraitC(11) && sw.bounces < 2)
+                        {
+                            // 회오리 검: 근처의 다른 적에게 바로 튕겨 가요
+                            Enemy next = null;
+                            float best = 36f;
+                            foreach (var en in enemies)
+                            {
+                                if (en.hp <= 0f || sw.pierced.Contains(en)) continue;
+                                float dd = (en.tr.position - sw.tr.position).sqrMagnitude;
+                                if (dd < best) { best = dd; next = en; }
+                            }
+                            if (next != null) { sw.bounces++; sw.target = next; sw.mode = 1; }
+                        }
                     }
                 }
                 else
@@ -2257,11 +2374,36 @@ namespace Survivor
                 cardIcon[k].color = SkillColor[pick];
                 cardTitle[k].text = SkillName[pick];
                 bool trait = skillLv[pick] == SkillMaxOf(pick) - 1 && !IsPassive(pick);
-                if (trait) cardTitle[k].text = SkillName[pick] + " ★ " + TraitName[pick];
-                cardDesc[k].text = skillLv[pick] == 0 ? SkillDesc[pick] : trait ? TraitDesc[pick] : UpgradeDesc(pick, skillLv[pick] + 1);
+                bool choose = trait && IsAttackSkill(pick);
+                if (trait) cardTitle[k].text = SkillName[pick] + " ★ " + (choose ? "특성 선택" : TraitName[pick]);
+                cardDesc[k].text = skillLv[pick] == 0 ? SkillDesc[pick] : choose ? "특성 3개 중 하나를 골라요" : trait ? TraitDesc[pick] : UpgradeDesc(pick, skillLv[pick] + 1);
                 cardLv[k].text = skillLv[pick] == 0 ? "new!" : trait ? "특성!" : "Lv." + skillLv[pick] + " → " + (skillLv[pick] + 1);
             }
+            skipLabel.transform.parent.gameObject.SetActive(true);
             Play(sndLevel, 0.7f);
+            SetState(State.LevelUp);
+        }
+
+        // 8레벨: 특성 두 개 중 하나 고르기
+        void OpenTraitPick(int skill)
+        {
+            traitPickSkill = skill;
+            for (int k = 0; k < 3; k++)
+            {
+                bool show = true;
+                cardBtn[k].t.gameObject.SetActive(show);
+                cardIcon[k].gameObject.SetActive(show);
+                cardTitle[k].gameObject.SetActive(show);
+                cardDesc[k].gameObject.SetActive(show);
+                cardLv[k].gameObject.SetActive(show);
+                if (!show) continue;
+                cardIcon[k].color = k == 0 ? SkillColor[skill] : Color.Lerp(SkillColor[skill], k == 1 ? Hex("#ff6b8b") : Hex("#ffcd75"), 0.5f);
+                cardTitle[k].text = "★ " + (k == 0 ? TraitName[skill] : k == 1 ? TraitNameB[skill] : TraitNameC[skill]);
+                cardDesc[k].text = k == 0 ? TraitDesc[skill] : k == 1 ? TraitDescB[skill] : TraitDescC[skill];
+                cardLv[k].text = SkillName[skill] + " 특성";
+            }
+            skipLabel.transform.parent.gameObject.SetActive(false);
+            Play(sndLevel, 0.8f);
             SetState(State.LevelUp);
         }
 
@@ -2308,6 +2450,18 @@ namespace Survivor
 
         void PickSkill(int card)
         {
+            if (traitPickSkill >= 0)
+            {
+                int ts = traitPickSkill;
+                traitPickSkill = -1;
+                traitPick[ts] = card + 1;
+                ShowBanner("특성 획득! " + (card == 0 ? TraitName[ts] : card == 1 ? TraitNameB[ts] : TraitNameC[ts]), Hex("#ffcd75"));
+                skipLabel.transform.parent.gameObject.SetActive(true);
+                SetState(State.Playing);
+                if (NextStartLevelUp()) return;
+                if (xp >= xpNeed) GainXp(0f);
+                return;
+            }
             int s = cardSkill[card];
             if (s < 0) hp = maxHp;
             else
@@ -2322,6 +2476,7 @@ namespace Survivor
                     case 7: if (!trait) maxHp += 20f; hp = Mathf.Min(maxHp, hp + maxHp * 0.3f); break;  // 특성: 재생 (UpdateRun에서)
                     case 8: magnet += trait ? 5f : 1.5f; break;
                 }
+                if (trait && IsAttackSkill(s)) { OpenTraitPick(s); return; }   // 공격 기술 8레벨: 특성 고르기 화면으로
                 if (trait) ShowBanner("특성 획득! " + TraitName[s], Hex("#ffcd75"));
             }
             SetState(State.Playing);
