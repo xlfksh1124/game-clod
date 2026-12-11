@@ -18,28 +18,31 @@ namespace Survivor
     public class SurvivorGame : MonoBehaviour
     {
         // ===================== 밸런스 =====================
-        float WinTime => StageTime[stage];    // 스테이지마다 버텨야 하는 시간
+        float WinTime => StageTime(stage);    // 스테이지마다 버텨야 하는 시간
 
         // ---------- 스테이지 ----------
-        static readonly string[] StageName = { "고요한 숲", "저주받은 묘지 숲", "어둠의 심연" };
-        static readonly string[] StageDesc =
-        {
-            "낮의 숲. 5분에 해골왕, 10분에 빨간 해골왕이 나와요.",
-            "노을 진 숲. 해골이 일찍 나와요. 적이 더 단단해요.",
-            "한밤의 숲. 모든 적이 강하고 보스가 자주 나와요.",
-        };
-        static readonly float[] StageTime = { 600f, 420f, 600f };     // 1스테이지는 10분 빨간 해골왕을 잡으면 클리어
-        static readonly float[] StageHp = { 1f, 1.7f, 2.6f };         // 적 체력 배율
-        static readonly float[] StageDmg = { 1f, 1.3f, 1.7f };        // 적 공격력 배율
-        static readonly float[] StageSpawn = { 1f, 0.85f, 0.7f };     // 출현 간격 배율 (작을수록 많이)
-        static readonly float[] StageGold = { 1f, 1.6f, 2.4f };       // 골드 배율
-        static readonly float[] StageBoss = { 300f, 105f, 90f };      // 보스 주기 (1스테이지: 5분 해골왕, 10분 빨간 해골왕)
-        static readonly float[] StageSky = { 0f, 0.33f, 0.62f };      // 시작 시간대 (0 낮, 0.33 노을, 0.66 밤)
-        static readonly float[] StageClearBonus = { 300f, 600f, 1200f };
-        static readonly Color[] StageColor = { Hex("#38b764"), Hex("#ef7d57"), Hex("#5d275d") };
+        // 지역 5개 × 스테이지 3개 = 15스테이지 (1-1 ~ 5-3)
+        const int StageCount = 15;
+        static readonly string[] AreaName = { "초원", "무덤", "동굴", "사막", "화산" };
+        static readonly Color[] AreaColor = { Hex("#38b764"), Hex("#8b9bb4"), Hex("#41a6f6"), Hex("#ffcd75"), Hex("#e43b44") };
+        static int Area(int s) => s / 3;
+        static int Sub(int s) => s % 3;
+        static string StageLabel(int s) => (Area(s) + 1) + "-" + (Sub(s) + 1);
+        static string StageName(int s) => StageLabel(s) + " " + AreaName[Area(s)];
+        static string StageDesc(int s) => Sub(s) == 2 ? "5분 해골왕, 7분 해골 기병, 10분 빨간 해골왕" : Sub(s) == 0 ? "보스가 2분 30초마다 나와요" : "보스가 2분마다 나와요";
+        static float StageTime(int s) => Sub(s) == 0 ? 300f : Sub(s) == 1 ? 420f : 600f;       // x-3은 빨간 해골왕을 잡아야 클리어
+        static float StageHp(int s) => 1f + Area(s) * 0.9f + Sub(s) * 0.25f;                   // 적 체력 배율
+        static float StageDmg(int s) => 1f + Area(s) * 0.35f + Sub(s) * 0.1f;                  // 적 공격력 배율
+        static float StageSpawn(int s) => Mathf.Max(0.6f, 1f - Area(s) * 0.06f - Sub(s) * 0.03f); // 출현 간격 배율
+        static float StageGold(int s) => 1f + Area(s) * 0.6f + Sub(s) * 0.2f;                  // 골드 배율
+        static float StageBoss(int s) => Sub(s) == 2 ? 300f : Sub(s) == 0 ? 150f : 120f;       // 보스 주기
+        static float StageSky(int s) => 0f;
+        static float StageClearBonus(int s) => 300f * (1 + Area(s)) * (1f + Sub(s) * 0.5f);
+        static Color StageColor(int s) => AreaColor[Area(s)];
+        bool BossStage => Sub(stage) == 2;   // x-3: 5분 해골왕(시간 멈춤) → 10분 빨간 해골왕
         int stage;          // 지금 고른 스테이지 (0, 1, 2)
         int stageCleared;   // 깬 스테이지 수 (이만큼 + 1 스테이지까지 열려요)
-        readonly float[] stageBest = new float[3];
+        readonly float[] stageBest = new float[StageCount];
         const float ArenaHalf = 38f;          // 맵 크기 (가운데에서 끝까지)
         const float BaseMoveSpeed = 5.5f;
         const float BaseMaxHp = 100f;
@@ -251,7 +254,7 @@ namespace Survivor
         // UI
         readonly List<UIButton> buttons = new List<UIButton>();
         GameObject stageScreen;
-        readonly UIButton[] stageBtn = new UIButton[3];
+        readonly UIButton[] stageBtn = new UIButton[StageCount];
         TextMesh stageInfo;
         GameObject titleScreen, treeScreen, hud, levelScreen, pauseScreen, overScreen, joyRoot;
         TextMesh titleBest, titleGold, treeGold, treeInfo;
@@ -296,7 +299,7 @@ namespace Survivor
 
             LoadMeta();
             SetupCamera();
-            BuildWorld();
+            BuildWorld(Area(stage));
             BuildSounds();
             BuildUI();
             ShowTitle();
@@ -335,32 +338,73 @@ namespace Survivor
             RenderSettings.ambientLight = Hex("#6a7590");
         }
 
-        // ---------- 분위기: 시간이 지날수록 낮 → 노을 → 밤 ----------
+        // ---------- 지역(초원·무덤·동굴·사막·화산)마다 다른 맵과 분위기 ----------
+        // 시간이 지날수록 4단계 색으로 바뀌어요 (예: 초원은 낮 → 노을 → 밤)
         Light sunLight;
         readonly List<Transform> fireflies = new List<Transform>();
         readonly List<Vector3> fireflyHome = new List<Vector3>();
-        static readonly Color[] SkyCol = { Hex("#8fc9d9"), Hex("#e8a77a"), Hex("#2b2f55"), Hex("#141629") };
-        static readonly Color[] FogCol = { Hex("#9fd3c7"), Hex("#d9937a"), Hex("#30365e"), Hex("#161a30") };
-        static readonly Color[] SunCol = { Hex("#fff4e0"), Hex("#ffb070"), Hex("#8a9bff"), Hex("#6070c0") };
-        static readonly Color[] AmbCol = { Hex("#64758a"), Hex("#755e6c"), Hex("#555b8f"), Hex("#424a7c") };
-        static readonly float[] SunPow = { 1.0f, 0.95f, 0.65f, 0.5f };
+        static readonly Color[][] SkyCol =
+        {
+            new[] { Hex("#8fc9d9"), Hex("#e8a77a"), Hex("#2b2f55"), Hex("#141629") },   // 초원
+            new[] { Hex("#6a6f8f"), Hex("#4a4470"), Hex("#2b2a4a"), Hex("#15142a") },   // 무덤
+            new[] { Hex("#0c0f1a"), Hex("#0b0e18"), Hex("#0a0c16"), Hex("#080a12") },   // 동굴
+            new[] { Hex("#9ed8f0"), Hex("#f0b070"), Hex("#6a4a7a"), Hex("#22203a") },   // 사막
+            new[] { Hex("#5a2018"), Hex("#4a1812"), Hex("#36100c"), Hex("#220806") },   // 화산
+        };
+        static readonly Color[][] FogCol =
+        {
+            new[] { Hex("#9fd3c7"), Hex("#d9937a"), Hex("#30365e"), Hex("#161a30") },
+            new[] { Hex("#7a7f99"), Hex("#55507a"), Hex("#2e2d50"), Hex("#17162e") },
+            new[] { Hex("#161c2c"), Hex("#141a2a"), Hex("#121726"), Hex("#0e1220") },
+            new[] { Hex("#f0dca0"), Hex("#e8a070"), Hex("#6a4a6a"), Hex("#2a2440") },
+            new[] { Hex("#7a301c"), Hex("#6a2616"), Hex("#4a1a10"), Hex("#2e0e08") },
+        };
+        static readonly Color[][] SunCol =
+        {
+            new[] { Hex("#fff4e0"), Hex("#ffb070"), Hex("#8a9bff"), Hex("#6070c0") },
+            new[] { Hex("#d0d8ff"), Hex("#b0a0ff"), Hex("#8a9bff"), Hex("#6070c0") },
+            new[] { Hex("#8aa0ff"), Hex("#8a9cff"), Hex("#8098f0"), Hex("#7088e0") },
+            new[] { Hex("#fff2d0"), Hex("#ffb060"), Hex("#a090ff"), Hex("#6070c0") },
+            new[] { Hex("#ffb080"), Hex("#ff9060"), Hex("#ff7850"), Hex("#ff6040") },
+        };
+        static readonly Color[][] AmbCol =
+        {
+            new[] { Hex("#64758a"), Hex("#755e6c"), Hex("#555b8f"), Hex("#424a7c") },
+            new[] { Hex("#5a6075"), Hex("#4d4a6a"), Hex("#424670"), Hex("#383e66") },
+            new[] { Hex("#3e4a78"), Hex("#3b4672"), Hex("#38426c"), Hex("#343e66") },
+            new[] { Hex("#8a8070"), Hex("#8a6a60"), Hex("#555a8f"), Hex("#424a7c") },
+            new[] { Hex("#6a4040"), Hex("#634038"), Hex("#5a3832"), Hex("#50302a") },
+        };
+        static readonly float[][] SunPow =
+        {
+            new[] { 1.0f, 0.95f, 0.65f, 0.5f },
+            new[] { 0.8f, 0.7f, 0.55f, 0.45f },
+            new[] { 0.35f, 0.35f, 0.32f, 0.3f },
+            new[] { 1.15f, 1.0f, 0.65f, 0.5f },
+            new[] { 0.9f, 0.85f, 0.8f, 0.75f },
+        };
+        static readonly float[] FogStart = { 28f, 20f, 14f, 30f, 22f };
+        static readonly float[] FogEnd = { 70f, 55f, 40f, 80f, 60f };
+        static readonly Color[] MoteCol = { Hex("#ffe066"), Hex("#9fd0ff"), Hex("#73eff7"), Hex("#f0d090"), Hex("#ff8a3d") };
+        int worldArea = -1;
+        GameObject worldRoot;
 
         void ApplyAtmosphere(float t01)
         {
+            int a = Mathf.Max(0, worldArea);
             float f = Mathf.Clamp01(t01) * 3f;
             int i = Mathf.Min(2, Mathf.FloorToInt(f));
             float k = Mathf.SmoothStep(0f, 1f, f - i);
-            Color fog = Color.Lerp(FogCol[i], FogCol[i + 1], k);
-            cam.backgroundColor = Color.Lerp(SkyCol[i], SkyCol[i + 1], k);
-            RenderSettings.fogColor = fog;
-            RenderSettings.ambientLight = Color.Lerp(AmbCol[i], AmbCol[i + 1], k);
+            cam.backgroundColor = Color.Lerp(SkyCol[a][i], SkyCol[a][i + 1], k);
+            RenderSettings.fogColor = Color.Lerp(FogCol[a][i], FogCol[a][i + 1], k);
+            RenderSettings.ambientLight = Color.Lerp(AmbCol[a][i], AmbCol[a][i + 1], k);
             if (sunLight != null)
             {
-                sunLight.color = Color.Lerp(SunCol[i], SunCol[i + 1], k);
-                sunLight.intensity = Mathf.Lerp(SunPow[i], SunPow[i + 1], k);
+                sunLight.color = Color.Lerp(SunCol[a][i], SunCol[a][i + 1], k);
+                sunLight.intensity = Mathf.Lerp(SunPow[a][i], SunPow[a][i + 1], k);
                 sunLight.transform.rotation = Quaternion.Euler(Mathf.Lerp(55f, 25f, t01), -35f + 40f * t01, 0f);
             }
-            float glow = Mathf.Clamp01((t01 - 0.25f) * 2f);   // 어두워질수록 반딧불이 밝아져요
+            float glow = a == 2 || a == 4 ? 1f : Mathf.Clamp01((t01 - 0.25f) * 2f);   // 어두워질수록 반딧불이 밝아져요
             foreach (var ff in fireflies) ff.localScale = Vector3.one * (0.06f + 0.1f * glow);
         }
 
@@ -369,7 +413,13 @@ namespace Survivor
             for (int i = 0; i < fireflies.Count; i++)
             {
                 Vector3 h = fireflyHome[i];
-                fireflies[i].position = h + new Vector3(Mathf.Sin(time * 0.7f + i) * 1.2f, Mathf.Sin(time * 1.3f + i * 2.1f) * 0.4f, Mathf.Cos(time * 0.6f + i * 1.7f) * 1.2f);
+                if (worldArea == 4 || worldArea == 3)
+                {
+                    // 화산 불씨, 사막 모래먼지: 위로(옆으로) 흘러가요
+                    float up = Mathf.Repeat(time * (worldArea == 4 ? 0.9f : 0.3f) + i * 0.37f, 4f);
+                    fireflies[i].position = h + new Vector3(Mathf.Sin(time * 0.8f + i) * 0.6f + (worldArea == 3 ? up * 1.5f : 0f), worldArea == 4 ? up : 0.5f + Mathf.Sin(time + i) * 0.3f, 0f);
+                }
+                else fireflies[i].position = h + new Vector3(Mathf.Sin(time * 0.7f + i) * 1.2f, Mathf.Sin(time * 1.3f + i * 2.1f) * 0.4f, Mathf.Cos(time * 0.6f + i * 1.7f) * 1.2f);
             }
         }
 
@@ -382,62 +432,229 @@ namespace Survivor
             return t;
         }
 
-        void BuildWorld()
+        Material GlowMat(Color c, float power)
         {
-            var world = new GameObject("World").transform;
+            var m = new Material(litShader) { color = c };
+            m.EnableKeyword("_EMISSION");
+            m.SetColor("_EmissionColor", c * power);
+            return m;
+        }
+
+        void NoShadow(Transform t) { foreach (var r in t.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = ShadowCastingMode.Off; }
+
+        // 지역 전용 소품 (도형으로 만들어요)
+        Transform Gravestone(Transform parent, Vector3 pos, float yaw, System.Random rnd)
+        {
+            var g = new GameObject("Grave").transform;
+            g.SetParent(parent, false);
+            g.localPosition = pos;
+            g.localRotation = Quaternion.Euler((float)rnd.NextDouble() * 10f - 5f, yaw, (float)rnd.NextDouble() * 10f - 5f);
+            if (rnd.NextDouble() < 0.6)
+            {
+                Prim(PrimitiveType.Cube, g, new Vector3(0f, 0.55f, 0f), new Vector3(0.75f, 1.1f, 0.22f), Hex("#8b9bb4"));
+                Prim(PrimitiveType.Cylinder, g, new Vector3(0f, 1.1f, 0f), new Vector3(0.75f, 0.11f, 0.75f), Hex("#8b9bb4")).transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                Prim(PrimitiveType.Cube, g, new Vector3(0f, 0.7f, -0.12f), new Vector3(0.35f, 0.06f, 0.02f), Hex("#5a6988"));
+            }
+            else
+            {
+                Prim(PrimitiveType.Cube, g, new Vector3(0f, 0.6f, 0f), new Vector3(0.16f, 1.2f, 0.16f), Hex("#73839b"));
+                Prim(PrimitiveType.Cube, g, new Vector3(0f, 0.85f, 0f), new Vector3(0.7f, 0.16f, 0.16f), Hex("#73839b"));
+            }
+            Prim(PrimitiveType.Cube, g, new Vector3(0f, 0.03f, -0.6f), new Vector3(0.8f, 0.06f, 1.1f), Hex("#4a3a30"));   // 흙무덤
+            return g;
+        }
+
+        Transform Cactus(Transform parent, Vector3 pos, float s, System.Random rnd)
+        {
+            var g = new GameObject("Cactus").transform;
+            g.SetParent(parent, false);
+            g.localPosition = pos;
+            g.localScale = Vector3.one * s;
+            Color c = Hex("#4f9a4a");
+            Prim(PrimitiveType.Capsule, g, new Vector3(0f, 1.2f, 0f), new Vector3(0.55f, 1.2f, 0.55f), c);
+            if (rnd.NextDouble() < 0.8)
+            {
+                Prim(PrimitiveType.Capsule, g, new Vector3(0.45f, 1.3f, 0f), new Vector3(0.32f, 0.45f, 0.32f), c);
+                Prim(PrimitiveType.Capsule, g, new Vector3(0.6f, 1.7f, 0f), new Vector3(0.3f, 0.5f, 0.3f), c);
+            }
+            if (rnd.NextDouble() < 0.6)
+            {
+                Prim(PrimitiveType.Capsule, g, new Vector3(-0.45f, 1.0f, 0f), new Vector3(0.3f, 0.4f, 0.3f), c);
+                Prim(PrimitiveType.Capsule, g, new Vector3(-0.6f, 1.35f, 0f), new Vector3(0.28f, 0.45f, 0.28f), c);
+            }
+            if (rnd.NextDouble() < 0.5) Prim(PrimitiveType.Sphere, g, new Vector3(0f, 2.45f, 0f), new Vector3(0.3f, 0.2f, 0.3f), Hex("#ff6b8b"));
+            return g;
+        }
+
+        Transform Crystal(Transform parent, Vector3 pos, float s, Color c, System.Random rnd)
+        {
+            var g = new GameObject("Crystal").transform;
+            g.SetParent(parent, false);
+            g.localPosition = pos;
+            g.localScale = Vector3.one * s;
+            var mat = GlowMat(c, 1.6f);
+            int n = 2 + rnd.Next(3);
+            for (int i = 0; i < n; i++)
+            {
+                var p = Prim(PrimitiveType.Cube, g, new Vector3((float)rnd.NextDouble() - 0.5f, 0.5f, (float)rnd.NextDouble() - 0.5f), new Vector3(0.28f, 1f + (float)rnd.NextDouble(), 0.28f), c);
+                p.transform.localRotation = Quaternion.Euler((float)rnd.NextDouble() * 40f - 20f, (float)rnd.NextDouble() * 90f, (float)rnd.NextDouble() * 40f - 20f);
+                p.GetComponent<Renderer>().sharedMaterial = mat;
+            }
+            return g;
+        }
+
+        Transform Stalagmite(Transform parent, Vector3 pos, float s)
+        {
+            var g = new GameObject("Stalagmite").transform;
+            g.SetParent(parent, false);
+            g.localPosition = pos;
+            g.localScale = Vector3.one * s;
+            var c = Prim(PrimitiveType.Cylinder, g, new Vector3(0f, 0.8f, 0f), new Vector3(0.7f, 0.8f, 0.7f), Hex("#4a5068"));
+            Prim(PrimitiveType.Capsule, g, new Vector3(0f, 1.9f, 0f), new Vector3(0.45f, 0.9f, 0.45f), Hex("#566080"));
+            return g;
+        }
+
+        Transform Bones(Transform parent, Vector3 pos, float yaw)
+        {
+            var g = new GameObject("Bones").transform;
+            g.SetParent(parent, false);
+            g.localPosition = pos;
+            g.localRotation = Quaternion.Euler(0f, yaw, 0f);
+            Prim(PrimitiveType.Sphere, g, new Vector3(0f, 0.18f, 0f), new Vector3(0.36f, 0.32f, 0.4f), Hex("#e8e4d8"));
+            Prim(PrimitiveType.Cube, g, new Vector3(0.45f, 0.06f, 0.1f), new Vector3(0.6f, 0.08f, 0.08f), Hex("#d6d0c0")).transform.localRotation = Quaternion.Euler(0f, 30f, 0f);
+            Prim(PrimitiveType.Cube, g, new Vector3(-0.3f, 0.06f, -0.35f), new Vector3(0.5f, 0.08f, 0.08f), Hex("#d6d0c0")).transform.localRotation = Quaternion.Euler(0f, -50f, 0f);
+            return g;
+        }
+
+        Transform LavaPool(Transform parent, Vector3 pos, float r)
+        {
+            var g = new GameObject("Lava").transform;
+            g.SetParent(parent, false);
+            g.localPosition = pos;
+            var rim = Prim(PrimitiveType.Cylinder, g, new Vector3(0f, 0.02f, 0f), new Vector3(r * 2.3f, 0.03f, r * 2.3f), Hex("#2a1a18"));
+            var lava = Prim(PrimitiveType.Cylinder, g, new Vector3(0f, 0.04f, 0f), new Vector3(r * 2f, 0.03f, r * 2f), Hex("#ff6a20"));
+            lava.GetComponent<Renderer>().sharedMaterial = GlowMat(Hex("#ff6a20"), 2.2f);
+            NoShadow(g);
+            return g;
+        }
+
+        Transform Tinted(Transform t, Color c) { TintModel(t, c); return t; }
+
+        void BuildWorld(int area)
+        {
+            if (worldArea == area && worldRoot != null) return;
+            worldArea = area;
+            if (worldRoot != null) Destroy(worldRoot);
+            fireflies.Clear();
+            fireflyHome.Clear();
+            worldRoot = new GameObject("World");
+            var world = worldRoot.transform;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogStartDistance = 28f;
-            RenderSettings.fogEndDistance = 70f;
+            RenderSettings.fogStartDistance = FogStart[area];
+            RenderSettings.fogEndDistance = FogEnd[area];
 
-            // 바닥: 넓은 풀밭 + 얼룩덜룩한 풀 색 조각
+            Color[][] groundShades =
+            {
+                new[] { Hex("#2f6a35"), Hex("#336f38"), Hex("#36743a"), Hex("#3a793d"), Hex("#3d7d3f") },   // 초원
+                new[] { Hex("#2c3a32"), Hex("#303e35"), Hex("#344238"), Hex("#2a3530"), Hex("#38463b") },   // 무덤
+                new[] { Hex("#262a36"), Hex("#2a2e3a"), Hex("#2e323f"), Hex("#232733"), Hex("#313645") },   // 동굴
+                new[] { Hex("#d2a764"), Hex("#d8ae6a"), Hex("#ccA05e"), Hex("#deb672"), Hex("#c99c5a") },   // 사막
+                new[] { Hex("#2a2224"), Hex("#2e2527"), Hex("#33292a"), Hex("#261f21"), Hex("#3a2c2a") },   // 화산
+            };
+            Color[] pathCol = { Hex("#8a6f4f"), Hex("#5a4a3e"), Hex("#3a3f52"), Hex("#e8c98a"), Hex("#4a2018") };
+            var shades = groundShades[area];
+
             var ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
             ground.name = "Ground";
             ground.transform.SetParent(world);
             ground.transform.localScale = new Vector3(ArenaHalf * 0.4f, 1f, ArenaHalf * 0.4f);
-            ground.GetComponent<Renderer>().sharedMaterial = Mat(Hex("#2f6a35"));
+            ground.GetComponent<Renderer>().sharedMaterial = Mat(shades[0]);
             Destroy(ground.GetComponent<Collider>());
-            var rnd = new System.Random(3);
-            Color[] grassShades = { Hex("#2f6a35"), Hex("#336f38"), Hex("#36743a"), Hex("#3a793d"), Hex("#3d7d3f") };
+            var rnd = new System.Random(3 + area * 17);
             for (int x = -10; x <= 10; x++)
                 for (int z = -10; z <= 10; z++)
                 {
-                    float n = Mathf.PerlinNoise(x * 0.23f + 5f, z * 0.23f + 9f);
-                    var col = grassShades[Mathf.Clamp(Mathf.FloorToInt(n * grassShades.Length), 0, grassShades.Length - 1)];
+                    float n = Mathf.PerlinNoise(x * 0.23f + 5f + area * 3f, z * 0.23f + 9f);
+                    var col = shades[Mathf.Clamp(Mathf.FloorToInt(n * shades.Length), 0, shades.Length - 1)];
                     var tile = Prim(PrimitiveType.Cube, world, new Vector3(x * 4f, 0.005f, z * 4f), new Vector3(4.02f, 0.01f, 4.02f), col);
                     tile.name = "Tile";
-                    tile.transform.localRotation = Quaternion.Euler(0f, 0f, 0f);
                     tile.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
                 }
-            // 흙길 (가운데에서 바깥으로 구불구불)
+            // 길
             for (int i = 0; i < 40; i++)
             {
                 float d = i * 1.1f;
-                var pth = Prim(PrimitiveType.Cylinder, world, new Vector3(Mathf.Sin(d * 0.15f) * 4f + d * 0.3f, 0.015f, d - 4f), new Vector3(2.2f, 0.01f, 2.2f), Hex("#8a6f4f"));
+                var pth = Prim(PrimitiveType.Cylinder, world, new Vector3(Mathf.Sin(d * 0.15f + area) * 4f + d * 0.3f, 0.015f, d - 4f), new Vector3(2.2f, 0.01f, 2.2f), pathCol[area]);
                 pth.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
             }
 
             float Rand(float lo, float hi) => lo + (float)rnd.NextDouble() * (hi - lo);
             Vector3 RandIn(float r) => new Vector3(Rand(-r, r), 0f, Rand(-r, r));
+            Vector3 Inner() { for (int tries = 0; tries < 20; tries++) { var p = RandIn(ArenaHalf - 2f); if (p.magnitude >= 7f) return p; } return new Vector3(ArenaHalf - 3f, 0f, 0f); }
 
-            // 맵 안: 드문드문 나무, 바위, 덤불, 그루터기, 폐허 (가운데는 비워 둬요)
-            string[] bigDeco = { "TreeRound", "TreeDead", "Rock", "Rock", "RockBig", "Bush", "Bush", "Bush", "Stump", "Log", "Ruin" };
+            Color sand = new Color(1.25f, 1.05f, 0.75f), burnt = new Color(0.35f, 0.3f, 0.3f), mossDark = new Color(0.7f, 0.8f, 0.75f);
+            // 맵 안 큰 소품
             for (int i = 0; i < 60; i++)
             {
-                var p = RandIn(ArenaHalf - 2f);
-                if (p.magnitude < 7f) continue;
-                string n = bigDeco[rnd.Next(bigDeco.Length)];
-                bool tall = n.StartsWith("Tree");
-                Deco(n, world, p, tall ? Rand(0.65f, 0.85f) : Rand(0.8f, 1.3f), Rand(0f, 360f)); // 큰 나무는 화면을 가리지 않게 작게
+                var p = Inner();
+                float yaw = Rand(0f, 360f);
+                double r = rnd.NextDouble();
+                switch (area)
+                {
+                    case 0:
+                    {
+                        string[] big = { "TreeRound", "TreeDead", "Rock", "Rock", "RockBig", "Bush", "Bush", "Bush", "Stump", "Log", "Ruin" };
+                        string n = big[rnd.Next(big.Length)];
+                        Deco(n, world, p, n.StartsWith("Tree") ? Rand(0.65f, 0.85f) : Rand(0.8f, 1.3f), yaw);
+                        break;
+                    }
+                    case 1:
+                        if (r < 0.45) Gravestone(world, p, yaw, rnd);
+                        else if (r < 0.6) Tinted(Deco("TreeDead", world, p, Rand(0.7f, 0.95f), yaw), mossDark);
+                        else if (r < 0.75) Deco("Rock", world, p, Rand(0.8f, 1.2f), yaw);
+                        else if (r < 0.87) Deco("Ruin", world, p, Rand(0.8f, 1.1f), yaw);
+                        else Bones(world, p, yaw);
+                        break;
+                    case 2:
+                        if (r < 0.3) Crystal(world, p, Rand(0.8f, 1.4f), rnd.NextDouble() < 0.5 ? Hex("#73eff7") : Hex("#c08fff"), rnd);
+                        else if (r < 0.55) Stalagmite(world, p, Rand(0.7f, 1.3f));
+                        else if (r < 0.8) Tinted(Deco(r < 0.7 ? "Rock" : "RockBig", world, p, Rand(0.8f, 1.3f), yaw), new Color(0.7f, 0.72f, 0.85f));
+                        else Deco("Mushrooms", world, p, Rand(1f, 1.6f), yaw);
+                        break;
+                    case 3:
+                        if (r < 0.35) Cactus(world, p, Rand(0.8f, 1.2f), rnd);
+                        else if (r < 0.6) Tinted(Deco(r < 0.5 ? "Rock" : "RockBig", world, p, Rand(0.8f, 1.3f), yaw), sand);
+                        else if (r < 0.75) Tinted(Deco("TreeDead", world, p, Rand(0.65f, 0.85f), yaw), new Color(1.2f, 1.1f, 0.9f));
+                        else if (r < 0.88) Bones(world, p, yaw);
+                        else Deco("Ruin", world, p, Rand(0.8f, 1.1f), yaw);
+                        break;
+                    default:
+                        if (r < 0.3) LavaPool(world, p, Rand(0.9f, 1.8f));
+                        else if (r < 0.65) Tinted(Deco(r < 0.5 ? "Rock" : "RockBig", world, p, Rand(0.8f, 1.4f), yaw), burnt);
+                        else if (r < 0.85) Tinted(Deco("TreeDead", world, p, Rand(0.65f, 0.9f), yaw), new Color(0.25f, 0.2f, 0.2f));
+                        else Bones(world, p, yaw);
+                        break;
+                }
             }
-            // 바닥 장식: 풀, 꽃, 버섯 (그림자 없이 가볍게)
-            string[] small = { "Grass", "Grass", "Grass", "Flowers", "Mushrooms" };
-            for (int i = 0; i < 160; i++)
+            // 바닥 장식
+            for (int i = 0; i < 140; i++)
             {
-                var t = Deco(small[rnd.Next(small.Length)], world, RandIn(ArenaHalf), Rand(0.8f, 1.4f), Rand(0f, 360f));
-                foreach (var r in t.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = ShadowCastingMode.Off;
+                var pos = RandIn(ArenaHalf);
+                float yaw = Rand(0f, 360f);
+                Transform t = null;
+                double r = rnd.NextDouble();
+                switch (area)
+                {
+                    case 0: { string[] small = { "Grass", "Grass", "Grass", "Flowers", "Mushrooms" }; t = Deco(small[rnd.Next(small.Length)], world, pos, Rand(0.8f, 1.4f), yaw); break; }
+                    case 1: t = r < 0.7 ? Tinted(Deco("Grass", world, pos, Rand(0.8f, 1.3f), yaw), mossDark) : Deco("Mushrooms", world, pos, Rand(0.7f, 1.1f), yaw); break;
+                    case 2: if (r < 0.15) t = Crystal(world, pos, Rand(0.3f, 0.5f), Hex("#73eff7"), rnd); else if (r < 0.5) t = Tinted(Deco("Rock", world, pos, Rand(0.2f, 0.35f), yaw), new Color(0.7f, 0.72f, 0.85f)); break;
+                    case 3: if (r < 0.5) t = Tinted(Deco("Grass", world, pos, Rand(0.6f, 1.0f), yaw), new Color(1.6f, 1.3f, 0.5f)); else if (r < 0.65) t = Tinted(Deco("Rock", world, pos, Rand(0.2f, 0.35f), yaw), sand); break;
+                    default: if (r < 0.2) t = LavaPool(world, pos, Rand(0.3f, 0.6f)); else if (r < 0.55) t = Tinted(Deco("Rock", world, pos, Rand(0.2f, 0.35f), yaw), burnt); break;
+                }
+                if (t != null) NoShadow(t);
             }
-            // 맵 바깥: 빽빽한 숲 벽 (울타리 대신)
+            // 맵 바깥 벽
             for (int ring = 0; ring < 3; ring++)
             {
                 float dist = ArenaHalf + 2.5f + ring * 3.5f;
@@ -451,13 +668,19 @@ namespace Survivor
                     Vector3 p = sIdx == 0 ? new Vector3(along, 0f, dist) : sIdx == 1 ? new Vector3(dist, 0f, -along)
                               : sIdx == 2 ? new Vector3(-along, 0f, -dist) : new Vector3(-dist, 0f, along);
                     p += new Vector3(Rand(-1f, 1f), 0f, Rand(-1f, 1f));
-                    Deco(rnd.NextDouble() < 0.55 ? "TreePine" : "TreeRound", world, p, Rand(1.2f, 1.9f), Rand(0f, 360f));
+                    float yaw = Rand(0f, 360f);
+                    switch (area)
+                    {
+                        case 0: Deco(rnd.NextDouble() < 0.55 ? "TreePine" : "TreeRound", world, p, Rand(1.2f, 1.9f), yaw); break;
+                        case 1: Tinted(Deco(rnd.NextDouble() < 0.5 ? "TreeDead" : "TreePine", world, p, Rand(1.3f, 2.0f), yaw), new Color(0.55f, 0.6f, 0.7f)); break;
+                        case 2: Tinted(Deco("RockBig", world, p, Rand(2.2f, 3.4f), yaw), new Color(0.6f, 0.62f, 0.78f)); break;
+                        case 3: if (rnd.NextDouble() < 0.7) Tinted(Deco("RockBig", world, p, Rand(2.0f, 3.2f), yaw), sand); else Cactus(world, p, Rand(1.3f, 1.8f), rnd); break;
+                        default: Tinted(Deco("RockBig", world, p, Rand(2.2f, 3.4f), yaw), burnt); break;
+                    }
                 }
             }
-            // 반딧불
-            var ffMat = new Material(litShader) { color = Hex("#fff3a0") };
-            ffMat.EnableKeyword("_EMISSION");
-            ffMat.SetColor("_EmissionColor", Hex("#ffe066") * 3f);
+            // 떠다니는 빛 (반딧불 · 혼불 · 수정 빛 · 모래먼지 · 불씨)
+            var ffMat = GlowMat(MoteCol[area], area == 3 ? 0.6f : 3f);
             for (int i = 0; i < 40; i++)
             {
                 var ff = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -466,10 +689,11 @@ namespace Survivor
                 ff.GetComponent<Renderer>().sharedMaterial = ffMat;
                 ff.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
                 var home = RandIn(ArenaHalf) + Vector3.up * Rand(0.8f, 2.5f);
+                if (area == 4 || area == 3) home.y = 0.1f;
                 fireflies.Add(ff.transform);
                 fireflyHome.Add(home);
             }
-            sunLight = FindAnyObjectByType<Light>();
+            if (sunLight == null) sunLight = FindAnyObjectByType<Light>();
             ApplyAtmosphere(0f);
         }
 
@@ -579,6 +803,198 @@ namespace Survivor
         }
 
         // ===================== 효과음 (코드로 만든 짧은 소리) =====================
+        // ===================== 배경 음악 =====================
+        // 곡을 코드로 직접 만들어요 (베이스 + 아르페지오 + 멜로디 + 드럼). 0~4: 지역, 5: 타이틀, 6: 보스
+        AudioSource bgmSrc;
+        readonly Dictionary<int, AudioClip> bgmClips = new Dictionary<int, AudioClip>();
+        int bgmNow = -1, bgmWant = -1;
+        const float BgmVolume = 0.32f;
+        bool musicOn = true;
+
+        void UpdateMusic(float dt)
+        {
+            if (bgmSrc == null)
+            {
+                bgmSrc = cam.gameObject.AddComponent<AudioSource>();
+                bgmSrc.loop = true;
+                bgmSrc.playOnAwake = false;
+                bgmSrc.volume = 0f;
+            }
+            int want = MenuState() ? 5 : state == State.GameOver ? -1 : AnyBossAlive() ? 6 : Area(stage);
+            if (!musicOn) want = -1;
+            bgmWant = want;
+            if (bgmNow != bgmWant)
+            {
+                bgmSrc.volume = Mathf.MoveTowards(bgmSrc.volume, 0f, dt * 1.2f);   // 바꿀 땐 살짝 줄였다가
+                if (bgmSrc.volume <= 0.001f)
+                {
+                    bgmNow = bgmWant;
+                    if (bgmNow < 0) bgmSrc.Stop();
+                    else { bgmSrc.clip = GetSong(bgmNow); bgmSrc.Play(); }
+                }
+            }
+            else if (bgmNow >= 0)
+            {
+                float target = BgmVolume * (state == State.Paused || state == State.LevelUp ? 0.5f : 1f);
+                bgmSrc.volume = Mathf.MoveTowards(bgmSrc.volume, target, dt * 0.8f);
+            }
+        }
+
+        bool AnyBossAlive()
+        {
+            if (state != State.Playing && state != State.LevelUp && state != State.Paused) return false;
+            foreach (var e in enemies) if (e.boss && e.hp > 0f) return true;
+            return false;
+        }
+
+        AudioClip GetSong(int id)
+        {
+            if (bgmClips.TryGetValue(id, out var c)) return c;
+            c = MakeSong(id);
+            bgmClips[id] = c;
+            return c;
+        }
+
+        static float Midi(int m) => 440f * Mathf.Pow(2f, (m - 69) / 12f);
+
+        // 파형: 0 사인, 1 삼각, 2 사각, 3 얇은 사각, 4 잡음
+        static void AddNote(float[] d, int sr, float start, float len, float freq, float vol, int wave, float decay, float vibrato = 0f, float slideTo = 0f)
+        {
+            int s0 = Mathf.Max(0, (int)(start * sr));
+            int n = (int)(len * sr);
+            if (s0 >= d.Length) return;
+            n = Mathf.Min(n, d.Length - s0);
+            float phase = 0f;
+            uint seed = (uint)(s0 * 2654435761u + 12345u);
+            float attack = 0.005f * sr;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                float f = slideTo > 0f ? Mathf.Lerp(freq, slideTo, Mathf.Clamp01(t / len)) : freq;
+                if (vibrato > 0f) f *= 1f + vibrato * Mathf.Sin(t * 33f);
+                phase += f / sr;
+                phase -= Mathf.Floor(phase);
+                float v;
+                switch (wave)
+                {
+                    case 0: v = Mathf.Sin(phase * 6.2831853f); break;
+                    case 1: v = 4f * Mathf.Abs(phase - 0.5f) - 1f; break;
+                    case 2: v = phase < 0.5f ? 0.6f : -0.6f; break;
+                    case 3: v = phase < 0.25f ? 0.5f : -0.5f; break;
+                    default: seed = seed * 1664525u + 1013904223u; v = ((seed >> 9) / 4194304f) - 1f; break;
+                }
+                float env = Mathf.Exp(-t / Mathf.Max(0.001f, decay)) * Mathf.Min(1f, i / attack);
+                float release = Mathf.Min(1f, (n - i) / (0.01f * sr));
+                d[s0 + i] += v * vol * env * release;
+            }
+        }
+
+        AudioClip MakeSong(int id)
+        {
+            // 곡 설정: 빠르기, 으뜸음, 음계, 화음 진행(음계 몇 번째 음), 분위기
+            int[] major = { 0, 2, 4, 5, 7, 9, 11 }, minor = { 0, 2, 3, 5, 7, 8, 10 }, harm = { 0, 1, 4, 5, 7, 8, 10 };
+            float bpm; int root; int[] scale; int[] prog; int seed; bool hats = true, echo = false, fourKick = false; float leadVol = 0.11f; int leadWave = 2;
+            switch (id)
+            {
+                case 0: bpm = 116; root = 60; scale = major; prog = new[] { 0, 4, 5, 3 }; seed = 11; break;                                        // 초원: 밝고 경쾌
+                case 1: bpm = 92; root = 57; scale = minor; prog = new[] { 0, 5, 2, 6 }; seed = 23; hats = false; echo = true; leadWave = 1; break;  // 무덤: 으스스
+                case 2: bpm = 84; root = 62; scale = minor; prog = new[] { 0, 3, 5, 4 }; seed = 37; hats = false; echo = true; leadWave = 0; leadVol = 0.14f; break; // 동굴: 울리는 소리
+                case 3: bpm = 108; root = 64; scale = harm; prog = new[] { 0, 1, 0, 6 }; seed = 41; break;                                         // 사막: 이국적
+                case 4: bpm = 144; root = 57; scale = minor; prog = new[] { 0, 5, 6, 4 }; seed = 53; fourKick = true; break;                       // 화산: 몰아치는
+                case 5: bpm = 96; root = 65; scale = major; prog = new[] { 0, 5, 3, 4 }; seed = 7; hats = false; leadWave = 1; break;              // 타이틀: 잔잔
+                default: bpm = 156; root = 52; scale = harm; prog = new[] { 0, 5, 1, 4 }; seed = 99; fourKick = true; leadVol = 0.12f; break;      // 보스: 긴박
+            }
+            const int sr = 22050;
+            float spb = 60f / bpm;
+            int bars = 16;
+            float songLen = bars * 4 * spb;
+            var d = new float[(int)(songLen * sr)];
+            var rnd = new System.Random(seed);
+            int Note(int degree, int octave)
+            {
+                int o = Mathf.FloorToInt(degree / 7f);
+                int idx = degree - o * 7;
+                return root + scale[idx] + 12 * (o + octave);
+            }
+            // 멜로디 두 마디 묶음 A, B를 만들어 A A B A 로 반복
+            int[][] phrase = new int[2][];
+            for (int ph = 0; ph < 2; ph++)
+            {
+                phrase[ph] = new int[32];
+                int cur = 7 + rnd.Next(3);
+                for (int k = 0; k < 32; k++)
+                {
+                    bool strong = k % 4 == 0;
+                    if (!strong && rnd.NextDouble() < 0.35) { phrase[ph][k] = -999; continue; }      // 쉼표
+                    cur += rnd.Next(5) - 2;
+                    cur = Mathf.Clamp(cur, 4, 13);
+                    if (strong)
+                    {
+                        // 강박엔 화음 음으로
+                        int chord = prog[(k / 8) % prog.Length];
+                        int best = cur, bd = 99;
+                        foreach (int ct in new[] { chord, chord + 2, chord + 4, chord + 7, chord + 9, chord + 11 })
+                            if (Mathf.Abs(ct - cur) < bd) { bd = Mathf.Abs(ct - cur); best = ct; }
+                        cur = best;
+                    }
+                    phrase[ph][k] = cur;
+                }
+            }
+            int[] order = { 0, 0, 1, 0 };
+            for (int bar = 0; bar < bars; bar++)
+            {
+                float barT = bar * 4 * spb;
+                int chord = prog[bar % prog.Length];
+                // 베이스 (8분음표)
+                for (int e8 = 0; e8 < 8; e8++)
+                {
+                    int bn = Note(chord + (e8 % 4 == 3 ? 4 : 0), -2);
+                    AddNote(d, sr, barT + e8 * spb / 2f, spb / 2f, Midi(bn), 0.16f, 1, spb * 0.6f);
+                }
+                // 아르페지오 (16분음표)
+                int[] arp = { chord, chord + 2, chord + 4, chord + 7 };
+                for (int e16 = 0; e16 < 16; e16++)
+                    AddNote(d, sr, barT + e16 * spb / 4f, spb / 4f, Midi(Note(arp[e16 % 4], 0)), 0.035f, 3, spb * 0.25f);
+                // 화음 깔개 (부드러운 사인)
+                foreach (int deg in new[] { chord, chord + 2, chord + 4 })
+                    AddNote(d, sr, barT, 4 * spb, Midi(Note(deg, 0)), 0.025f, 0, 4 * spb);
+                // 멜로디: 4마디 중 앞 2마디 = 묶음 절반씩
+                if (bar >= 2 || id == 6)
+                {
+                    int ph = order[(bar / 2) % 4];
+                    int half = bar % 2;
+                    for (int e8 = 0; e8 < 8; e8++)
+                    {
+                        int k = half * 8 + e8 + (bar / 2 % 2) * 16;
+                        int deg = phrase[ph][k % 32];
+                        if (deg == -999) continue;
+                        AddNote(d, sr, barT + e8 * spb / 2f, spb * 0.5f, Midi(Note(deg, 0)), leadVol, leadWave, spb * 0.45f, 0.006f);
+                    }
+                }
+                // 드럼
+                for (int beat = 0; beat < 4; beat++)
+                {
+                    float bt = barT + beat * spb;
+                    if (fourKick || beat % 2 == 0) AddNote(d, sr, bt, 0.18f, 95f, 0.42f, 0, 0.09f, 0f, 38f);
+                    if (beat % 2 == 1) AddNote(d, sr, bt, 0.14f, 1f, id == 2 || id == 5 ? 0.06f : 0.14f, 4, 0.05f);
+                    if (hats) { AddNote(d, sr, bt + spb * 0.5f, 0.04f, 1f, 0.045f, 4, 0.012f); if (fourKick) AddNote(d, sr, bt, 0.04f, 1f, 0.03f, 4, 0.01f); }
+                }
+            }
+            if (echo)
+            {
+                int dl = (int)(spb * 0.75f * sr);
+                for (int i = dl; i < d.Length; i++) d[i] += d[i - dl] * 0.35f;
+            }
+            // 소리 크기 맞추고 부드럽게 눌러 주기
+            float peak = 0.001f;
+            for (int i = 0; i < d.Length; i++) peak = Mathf.Max(peak, Mathf.Abs(d[i]));
+            float g = 0.9f / peak;
+            for (int i = 0; i < d.Length; i++) d[i] = (float)System.Math.Tanh(d[i] * g * 1.2f) * 0.85f;
+            var clip = AudioClip.Create("bgm" + id, d.Length, 1, sr, false);
+            clip.SetData(d, 0);
+            return clip;
+        }
+
         void BuildSounds()
         {
             sndShoot = Tone("shoot", 880f, 1320f, 0.07f, 0.12f, false);
@@ -621,8 +1037,8 @@ namespace Survivor
             bankGold = PlayerPrefs.GetInt("DS.gold", 0);
             bestTime = PlayerPrefs.GetFloat("DS.best", 0f);
             stageCleared = PlayerPrefs.GetInt("DS.cleared", 0);
-            for (int i = 0; i < 3; i++) stageBest[i] = PlayerPrefs.GetFloat("DS.sbest." + i, 0f);
-            stage = Mathf.Clamp(PlayerPrefs.GetInt("DS.stage", 0), 0, Mathf.Min(2, stageCleared));
+            for (int i = 0; i < StageCount; i++) stageBest[i] = PlayerPrefs.GetFloat("DS.sbest." + i, 0f);
+            stage = Mathf.Clamp(PlayerPrefs.GetInt("DS.stage", 0), 0, Mathf.Min(StageCount - 1, stageCleared));
             job = Mathf.Clamp(PlayerPrefs.GetInt("DS.job", 0), 0, JobName.Length - 1);
             for (int i = 0; i < treeLv.Length; i++) treeLv[i] = PlayerPrefs.GetInt("DS.tree." + i, 0);
             for (int i = 0; i < owned.Length; i++) owned[i] = PlayerPrefs.GetInt("DS.own." + i, -1);
@@ -636,7 +1052,7 @@ namespace Survivor
             PlayerPrefs.SetInt("DS.cleared", stageCleared);
             PlayerPrefs.SetInt("DS.stage", stage);
             PlayerPrefs.SetInt("DS.job", job);
-            for (int i = 0; i < 3; i++) PlayerPrefs.SetFloat("DS.sbest." + i, stageBest[i]);
+            for (int i = 0; i < StageCount; i++) PlayerPrefs.SetFloat("DS.sbest." + i, stageBest[i]);
             for (int i = 0; i < treeLv.Length; i++) PlayerPrefs.SetInt("DS.tree." + i, treeLv[i]);
             for (int i = 0; i < owned.Length; i++) PlayerPrefs.SetInt("DS.own." + i, owned[i]);
             for (int i = 0; i < 3; i++) PlayerPrefs.SetInt("DS.eq." + i, equipSel[i]);
@@ -1011,17 +1427,22 @@ namespace Survivor
         {
             stageScreen = Group("StageSelect", uiRoot).gameObject;
             var t = stageScreen.transform;
-            Box(t, Vector2.zero, new Vector2(40f, 40f), new Color(0.05f, 0.06f, 0.1f, 0.78f), 0);
-            Text(t, "스테이지 선택", new Vector2(0f, 6.4f), 0.8f, Hex("#ffcd75"), TextAnchor.MiddleCenter, 5);
-            Text(t, "스테이지를 깨면 다음 스테이지가 열려요", new Vector2(0f, 5.5f), 0.26f, Hex("#94b0c2"), TextAnchor.MiddleCenter, 5);
-            for (int k = 0; k < 3; k++)
+            Box(t, Vector2.zero, new Vector2(40f, 40f), new Color(0.05f, 0.06f, 0.1f, 0.85f), 0);
+            Text(t, "스테이지 선택", new Vector2(0f, 6.5f), 0.75f, Hex("#ffcd75"), TextAnchor.MiddleCenter, 5);
+            Text(t, "스테이지를 깨면 다음 스테이지가 열려요", new Vector2(0f, 5.7f), 0.24f, Hex("#94b0c2"), TextAnchor.MiddleCenter, 5);
+            for (int ar = 0; ar < 5; ar++)
             {
-                int i = k;
-                float y = 3.5f - i * 2.9f;
-                stageBtn[i] = Button(t, new Vector2(0f, y), new Vector2(8.4f, 2.5f), Hex("#262b44"), "", 0.26f, () => PickStage(i), 10);
+                float y = 4.6f - ar * 1.75f;
+                Box(t, new Vector2(0f, y), new Vector2(9.2f, 1.6f), new Color(AreaColor[ar].r, AreaColor[ar].g, AreaColor[ar].b, 0.12f), 2);
+                Text(t, (ar + 1) + ". " + AreaName[ar], new Vector2(-4.3f, y), 0.32f, AreaColor[ar], TextAnchor.MiddleLeft, 5);
+                for (int sub = 0; sub < 3; sub++)
+                {
+                    int i = ar * 3 + sub;
+                    stageBtn[i] = Button(t, new Vector2(-1.0f + sub * 2.3f, y), new Vector2(2.1f, 1.3f), Hex("#262b44"), "", 0.24f, () => PickStage(i), 10);
+                }
             }
-            stageInfo = Text(t, "", new Vector2(0f, -5.0f), 0.28f, Color.white, TextAnchor.MiddleCenter, 5);
-            Button(t, new Vector2(0f, -6.3f), new Vector2(4.4f, 1.0f), Hex("#566c86"), "돌아가기", 0.42f, ShowTitle);
+            stageInfo = Text(t, "", new Vector2(0f, -4.5f), 0.24f, Color.white, TextAnchor.MiddleCenter, 5);
+            Button(t, new Vector2(0f, -6.4f), new Vector2(4.4f, 1.0f), Hex("#566c86"), "돌아가기", 0.42f, ShowTitle);
             stageScreen.SetActive(false);
         }
 
@@ -1030,26 +1451,21 @@ namespace Survivor
         void ShowStageSelect()
         {
             SetState(State.Stage);
-            stageInfo.text = "";
-            for (int i = 0; i < 3; i++)
+            stageInfo.text = "x-3 스테이지는 빨간 해골왕을 쓰러뜨려야 클리어!";
+            for (int i = 0; i < StageCount; i++)
             {
                 var b = stageBtn[i];
                 bool open = StageOpen(i);
                 bool clear = i < stageCleared;
-                string head = (i + 1) + " 스테이지  " + StageName[i] + (clear ? "   ★ 클리어" : "");
-                string info = open
-                    ? StageDesc[i] + "\n목표 " + (i == 0 ? "빨간 해골왕 처치" : FormatTime(StageTime[i]) + " 생존") + " · 골드 x" + StageGold[i].ToString("0.#", CultureInfo.InvariantCulture)
-                      + (stageBest[i] > 0 ? " · 최고 " + FormatTime(stageBest[i]) : "")
-                    : "잠김 - " + i + " 스테이지를 먼저 깨야 해요";
-                b.label.text = head + "\n" + info;
+                b.label.text = StageLabel(i) + (Sub(i) == 2 ? " 보스" : "") + "\n" + (open ? (clear ? "★ 클리어" : stageBest[i] > 0 ? "최고 " + FormatTime(stageBest[i]) : "도전!") : "잠김");
                 b.label.color = open ? Color.white : Hex("#566c86");
-                b.bg.color = open ? Color.Lerp(Hex("#262b44"), StageColor[i], 0.45f) : Hex("#1d2033");
+                b.bg.color = open ? Color.Lerp(Hex("#262b44"), AreaColor[Area(i)], clear ? 0.35f : 0.6f) : Hex("#1d2033");
             }
         }
 
         void PickStage(int i)
         {
-            if (!StageOpen(i)) { stageInfo.text = i + " 스테이지를 먼저 깨야 열려요"; Play(sndHurt, 0.3f); return; }
+            if (!StageOpen(i)) { stageInfo.text = StageLabel(Mathf.Max(0, i - 1)) + " 스테이지를 먼저 깨야 열려요"; Play(sndHurt, 0.3f); return; }
             stage = i;
             SaveMeta();
             ShowJobSelect();   // 스테이지 다음엔 직업 고르기
@@ -1105,7 +1521,7 @@ namespace Survivor
             job = i;
             SaveMeta();
             StartRun();
-            ShowBanner((stage + 1) + " 스테이지 - " + StageName[stage] + "  /  " + JobName[job], StageColor[stage] == Hex("#5d275d") ? Hex("#c08fff") : StageColor[stage]);
+            ShowBanner(StageName(stage) + "  /  " + JobName[job], StageColor(stage));
         }
 
         void BuildTree()
@@ -1241,7 +1657,7 @@ namespace Survivor
             // 타이틀 뒤에는 주인공이 서 있어요
             player = new GameObject("Player").transform;
             playerModel = MakeModel("Hero", player);
-            titleBest.text = "클리어한 스테이지 " + stageCleared + " / 3";
+            titleBest.text = "클리어한 스테이지 " + stageCleared + " / " + StageCount;
             titleGold.text = "보유 골드 " + bankGold;
             SetState(State.Title);
         }
@@ -1354,6 +1770,7 @@ namespace Survivor
         void StartRun()
         {
             ClearRun();
+            BuildWorld(Area(stage));   // 지역이 바뀌면 맵을 새로 지어요
             player = new GameObject("Player").transform;
             playerModel = MakeModel("Hero", player);
 
@@ -1386,14 +1803,14 @@ namespace Survivor
             arrowTimer = fireTimer = boltTimer = potionTimer = 0f;
             spawnTimer = 0f;
             gemTimer = 1f;
-            nextBoss = StageBoss[stage];
+            nextBoss = StageBoss(stage);
             SetState(State.Playing);
             startLevelUps = 0;   // 부활 보너스 레벨업에서 써요
         }
 
         bool BossHoldsTime()
         {
-            if (stage != 0) return false;
+            if (!BossStage) return false;
             foreach (var e in enemies) if (e.kind == 4 && e.hp > 0f) return true;
             return false;
         }
@@ -1413,19 +1830,19 @@ namespace Survivor
         void EndRun(bool survived)
         {
             won = survived;
-            int bonus = Mathf.RoundToInt((kills / 5 + Mathf.FloorToInt(runTime / 10f)) * StageGold[stage]) + (survived ? (int)StageClearBonus[stage] : 0);
+            int bonus = Mathf.RoundToInt((kills / 5 + Mathf.FloorToInt(runTime / 10f)) * StageGold(stage)) + (survived ? (int)StageClearBonus(stage) : 0);
             int gained = Mathf.RoundToInt(runGold) + bonus;
             lastGained = gained;
             bankGold += gained;
             if (runTime > bestTime) bestTime = runTime;
             if (runTime > stageBest[stage]) stageBest[stage] = runTime;
-            bool newUnlock = survived && stage == stageCleared && stageCleared < 3;
+            bool newUnlock = survived && stage == stageCleared && stageCleared < StageCount;
             if (newUnlock) stageCleared++;
             SaveMeta();
-            overTitle.text = survived ? (stage + 1) + " 스테이지 클리어!" : "쓰러졌다...";
+            overTitle.text = survived ? StageLabel(stage) + " 클리어!" : "쓰러졌다...";
             overTitle.color = survived ? Hex("#ffcd75") : Hex("#e43b44");
             overStats.text = "생존 시간  " + FormatTime(runTime) + "\n처치  " + kills + "마리\n레벨  " + level + "\n획득 골드  " + gained + " G  (보너스 " + bonus + ")"
-                + (newUnlock && stageCleared < 3 ? "\n\n" + (stageCleared + 1) + " 스테이지가 열렸어요!" : newUnlock ? "\n\n모든 스테이지를 깼어요!" : "");
+                + (newUnlock && stageCleared < StageCount ? "\n\n" + StageName(stageCleared) + " 스테이지가 열렸어요!" : newUnlock ? "\n\n모든 스테이지를 깼어요!" : "");
             SetReviveVisible(!survived && reviveLeft && state == State.Playing);
             Play(survived ? sndLevel : sndHurt);
             SetState(State.GameOver);
@@ -1468,7 +1885,8 @@ namespace Survivor
 
             UpdateEffects(state == State.Playing ? dt : 0f, dt);
             UpdateFireflies(Time.time);
-            if (state == State.Playing) ApplyAtmosphere(StageSky[stage] + (1f - StageSky[stage]) * runTime / WinTime);
+            UpdateMusic(dt);
+            if (state == State.Playing) ApplyAtmosphere(StageSky(stage) + (1f - StageSky(stage)) * runTime / WinTime);
             else if (MenuState()) ApplyAtmosphere(0.3f); // 타이틀은 노을빛
             UpdateCamera(dt);
             if (!MenuState()) RefreshHud();
@@ -1653,41 +2071,44 @@ namespace Survivor
             }
             UpdatePickups(dt);
 
-            if (stage == 0 ? finalBossDead : runTime >= WinTime) EndRun(true);
+            if (BossStage ? finalBossDead : runTime >= WinTime) EndRun(true);
         }
 
         void SpawnEnemies(float dt)
         {
             if (runTime >= nextBoss)
             {
-                if (stage == 0)
+                if (BossStage)
                 {
                     if (nextBoss < 599f) { nextBoss = 600f; StartBossIntro(SpawnEnemy(4), "해골 왕", "숲의 무덤에서 깨어났다"); }
                     else { nextBoss = float.MaxValue; StartBossIntro(SpawnEnemy(5), "빨간 해골왕", "쓰러뜨리면 스테이지 클리어!"); }
                 }
                 else
                 {
-                    nextBoss += StageBoss[stage];
+                    nextBoss += StageBoss(stage);
                     StartBossIntro(SpawnEnemy(4), "해골 왕", "");
                 }
             }
             spawnTimer -= dt;
             if (spawnTimer > 0f) return;
             float k = Mathf.Clamp01(runTime / WinTime);
-            spawnTimer = Mathf.Lerp(1.5f, 0.18f, k * k * 0.6f + k * 0.4f) * StageSpawn[stage]; // 처음엔 천천히, 갈수록 빠르게
+            spawnTimer = Mathf.Lerp(1.5f, 0.18f, k * k * 0.6f + k * 0.4f) * StageSpawn(stage); // 처음엔 천천히, 갈수록 빠르게
             int count = 1 + (int)(runTime / 120f);
             for (int i = 0; i < count && enemies.Count < MaxEnemies; i++)
             {
                 int kind;
                 float r = UnityEngine.Random.value;
-                if (stage == 1) kind = runTime < 30f ? (r < 0.6f ? 0 : 3) : r < 0.25f ? 0 : r < 0.45f ? 1 : r < 0.65f ? 2 : 3;   // 묘지: 해골이 일찍
-                else if (stage == 2) kind = r < 0.15f ? 0 : r < 0.4f ? 1 : r < 0.7f ? 2 : 3;                                    // 심연: 처음부터 다 나와요
+                int ar = Area(stage);
+                if (ar == 1) kind = runTime < 30f ? (r < 0.6f ? 0 : 3) : r < 0.25f ? 0 : r < 0.45f ? 1 : r < 0.65f ? 2 : 3;        // 무덤: 해골이 일찍
+                else if (ar == 2) kind = runTime < 30f ? (r < 0.5f ? 0 : 1) : r < 0.2f ? 0 : r < 0.65f ? 1 : r < 0.8f ? 2 : 3;     // 동굴: 박쥐가 많아요
+                else if (ar == 3) kind = runTime < 30f ? (r < 0.5f ? 0 : 2) : r < 0.15f ? 0 : r < 0.3f ? 1 : r < 0.7f ? 2 : 3;     // 사막: 고블린이 많아요
+                else if (ar == 4) kind = r < 0.15f ? 0 : r < 0.4f ? 1 : r < 0.7f ? 2 : 3;                                          // 화산: 처음부터 다 나와요
                 else if (runTime < 45f) kind = 0;
                 else if (runTime < 120f) kind = r < 0.65f ? 0 : 1;
                 else if (runTime < 240f) kind = r < 0.35f ? 0 : r < 0.6f ? 1 : 2;
                 else kind = r < 0.2f ? 0 : r < 0.4f ? 1 : r < 0.7f ? 2 : 3;
-                // 1스테이지 7분부터: 해골마 탄 스켈레톤(엘리트)이 섞여 나와요
-                if (stage == 0 && runTime >= 420f && UnityEngine.Random.value < 0.07f)
+                // x-3 스테이지 7분부터: 해골마 탄 스켈레톤(엘리트)이 섞여 나와요
+                if (BossStage && runTime >= 420f && UnityEngine.Random.value < 0.07f)
                 {
                     int riders = 0;
                     foreach (var en in enemies) if (en.kind == 6) riders++;
@@ -1705,8 +2126,8 @@ namespace Survivor
             p.z = Mathf.Clamp(p.z, -ArenaHalf, ArenaHalf);
             // 시간이 지날수록 단단해져요. 쫄몹은 한두 대에 죽게 천천히, 보스는 조금 더 빠르게
             bool isBoss = kind == 4 || kind == 5;
-            float scale = isBoss ? (1f + runTime / 300f) * StageHp[stage]
-                                 : (1f + runTime / 240f) * Mathf.Lerp(1f, StageHp[stage], 0.5f);
+            float scale = isBoss ? (1f + runTime / 300f) * StageHp(stage)
+                                 : (1f + runTime / 240f) * Mathf.Lerp(1f, StageHp(stage), 0.5f);
             var tr = new GameObject("Enemy").transform;
             tr.position = p;
             var e = new Enemy
@@ -1716,7 +2137,7 @@ namespace Survivor
                 boss = kind == 4 || kind == 5,
                 maxHp = EnemyHp[kind] * scale,
                 speed = EnemySpeed[kind] * UnityEngine.Random.Range(0.9f, 1.1f),
-                dmg = EnemyDmg[kind] * (1f + runTime / 300f) * StageDmg[stage],
+                dmg = EnemyDmg[kind] * (1f + runTime / 300f) * StageDmg(stage),
                 radius = EnemyRadius[kind],
                 xp = EnemyXp[kind],
             };
@@ -1909,7 +2330,7 @@ namespace Survivor
             var warn = Prim(PrimitiveType.Cube, null, o + dir * (len / 2f) + Vector3.up * 0.03f, new Vector3(SlashWidth, 0.02f, len), Hex("#e43b44")).transform;
             warn.rotation = Quaternion.LookRotation(dir);
             warn.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
-            slashes.Add(new Slash { origin = o, dir = dir, warn = warn, dmg = (horse ? 28f : 34f) * StageDmg[stage], t = -extraWarn, len = len, horse = horse });
+            slashes.Add(new Slash { origin = o, dir = dir, warn = warn, dmg = (horse ? 28f : 34f) * StageDmg(stage), t = -extraWarn, len = len, horse = horse });
         }
 
         void UpdateSlashes(float dt)
@@ -2646,7 +3067,7 @@ namespace Survivor
                 {
                     if (g.coin)
                     {
-                        float gain = g.value * (1f + runTime / 120f) * (1f + 0.15f * treeLv[8]) * StageGold[stage];
+                        float gain = g.value * (1f + runTime / 120f) * (1f + 0.15f * treeLv[8]) * StageGold(stage);
                         runGold += gain;
                         Play(sndCoin, 0.3f);
                     }
