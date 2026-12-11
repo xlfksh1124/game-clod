@@ -98,8 +98,8 @@ namespace Survivor
 
         // 적 종류: 슬라임, 박쥐, 고블린, 해골, 해골 왕(보스)
         static readonly string[] EnemyModel = { "Slime", "Bat", "Goblin", "Skeleton", "SkeletonKing", "SkeletonKing", "SkeletonKing" };  // 5: 빨간 해골왕 (색만 다름), 6: 엘리트 해골왕 (작은 쫄몹)
-        static readonly float[] EnemyHp = { 12, 8, 26, 50, 2000, 2600, 260 };
-        static readonly float[] EnemySpeed = { 2.2f, 4.3f, 3.0f, 2.3f, 2.7f, 3.0f, 2.6f };
+        static readonly float[] EnemyHp = { 12, 8, 14, 50, 2000, 2600, 260 };
+        static readonly float[] EnemySpeed = { 2.2f, 4.3f, 4.0f, 2.3f, 2.7f, 3.0f, 2.6f };
         static readonly float[] EnemyDmg = { 4, 4, 7, 11, 22, 30, 15 };
         static readonly float[] EnemyXp = { 1, 1, 2, 3, 40, 80, 12 };
         static readonly float[] EnemyRadius = { 0.55f, 0.45f, 0.5f, 0.5f, 1.4f, 1.7f, 0.9f };
@@ -2050,7 +2050,7 @@ namespace Survivor
                 bool trait = skillLv[pick] == SkillMax - 1;
                 if (trait) cardTitle[k].text = SkillName[pick] + " ★ " + TraitName[pick];
                 cardDesc[k].text = skillLv[pick] == 0 ? SkillDesc[pick] : trait ? TraitDesc[pick] : UpgradeDesc(pick, skillLv[pick] + 1);
-                cardLv[k].text = skillLv[pick] == 0 ? "새로 얻기!" : trait ? "특성!" : "Lv." + skillLv[pick] + " → " + (skillLv[pick] + 1);
+                cardLv[k].text = skillLv[pick] == 0 ? "new!" : trait ? "특성!" : "Lv." + skillLv[pick] + " → " + (skillLv[pick] + 1);
             }
             Play(sndLevel, 0.7f);
             SetState(State.LevelUp);
