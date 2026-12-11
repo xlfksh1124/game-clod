@@ -73,7 +73,7 @@ namespace Survivor
         readonly List<PoisonPool> pools = new List<PoisonPool>();
         float potionTimer, shieldCd, lastXpCost;
         // 검 조종술: 0 대기(주인공 곁), 1 추격, 2 귀환
-        class FlySword { public Transform tr; public int mode; public Enemy target; public float wait; }
+        class FlySword { public Transform tr; public int mode; public Enemy target; public float wait; public HashSet<Enemy> pierced = new HashSet<Enemy>(); }
         readonly List<FlySword> swords = new List<FlySword>();
         static int SwordCount(int lv) => lv >= SkillMax ? 6 : lv;   // 레벨마다 1자루씩, 특성이면 6자루
         bool pendingReflect, finalBossDead, kingKilled;
@@ -124,7 +124,7 @@ namespace Survivor
             "경험치 끌어당기는 범위 +1.5칸",
             "주기적으로 주변 아무 곳에 포션을 던져 독 웅덩이를 만들어요",
             "공격을 한 번 막고 1초 무적 (쿨타임 20초, 레벨업마다 -2초)",
-            "떠다니는 검이 가까운 적을 쫓아가 베고 돌아와요",
+            "떠다니는 검이 가까운 적을 쫓아가 베고, 돌아오는 길의 적도 베요",
         };
         static readonly Color[] SkillColor =
         {
@@ -146,7 +146,7 @@ namespace Survivor
             "끌어당기는 범위 +5칸",
             "독 데미지 2배, 웅덩이 위 적은 절반 속도",
             "막을 때 주변 적에게 큰 피해를 주고 밀쳐내요",
-            "검 6자루가 훨씬 빠르게 날아다녀요",
+            "검 6자루가 빠르게 날며 지나가는 길의 모든 적을 찔러요",
         };
         bool Trait(int skill) => skillLv[skill] >= SkillMax;
         static bool IsAttackSkill(int i) => i <= 3 || i == 9 || i == 11;
@@ -1941,10 +1941,13 @@ namespace Survivor
                             foreach (var o in swords) if (o != sw && o.target == cand) { taken = true; break; }
                             if (!taken) { pick = cand; break; }
                         }
-                        if (pick != null) { sw.target = pick; sw.mode = 1; }
+                        if (pick != null) { sw.target = pick; sw.mode = 1; sw.pierced.Clear(); }
                         else sw.wait = 0.05f;
                     }
                 }
+                // 돌아오는 길에도 부딪히는 적을 베요. 특성이면 가는 길의 적도 모두 찔러요
+                if (sw.mode == 2 || (trait && sw.mode == 1)) SwordPierce(sw, dmg);
+                if (sw.mode == 0) { }
                 else if (sw.mode == 1)
                 {
                     if (sw.target == null || sw.target.hp <= 0f || sw.target.tr == null) { sw.target = null; sw.mode = 2; continue; }
@@ -1958,7 +1961,7 @@ namespace Survivor
                         sw.target = null;
                         sw.mode = 2;
                         Burst(sw.tr.position, 0.7f, Hex("#e6f6ff"));
-                        DamageEnemy(hitTarget, dmg, Hex("#9cdcff"));
+                        if (!sw.pierced.Contains(hitTarget)) { sw.pierced.Add(hitTarget); DamageEnemy(hitTarget, dmg, Hex("#9cdcff")); }
                     }
                 }
                 else
@@ -1968,6 +1971,26 @@ namespace Survivor
                     if (to.sqrMagnitude > 0.01f) sw.tr.rotation = Quaternion.LookRotation(to);
                     if (to.magnitude < 0.6f) { sw.mode = 0; sw.wait = trait ? 0.02f : Mathf.Max(0.04f, 0.14f - 0.025f * lv); }
                 }
+            }
+        }
+
+        void SwordPierce(FlySword sw, float dmg)
+        {
+            Vector3 sp = sw.tr.position;
+            sp.y = 0f;
+            List<Enemy> hits = null;
+            foreach (var e in enemies)
+            {
+                if (e.hp <= 0f || sw.pierced.Contains(e)) continue;
+                Vector3 d = e.tr.position - sp;
+                d.y = 0f;
+                if (d.magnitude < e.radius + 0.55f) (hits ??= new List<Enemy>()).Add(e);
+            }
+            if (hits == null) return;
+            foreach (var e in hits)
+            {
+                sw.pierced.Add(e);
+                DamageEnemy(e, dmg, Hex("#9cdcff"));
             }
         }
 
