@@ -118,6 +118,7 @@ namespace Survivor
         float hp, maxHp, moveSpeed, magnet, dmgMul, cdMul, critChance, dmgTaken, regen;
         int level, kills;
         float xp, xpNeed, runTime, runGold, hurtFlash, invuln;
+        int lastGained;
         bool reviveLeft;
         readonly int[] skillLv = new int[SkillName.Length];
         float arrowTimer, fireTimer, boltTimer, bladeAngle;
@@ -749,13 +750,15 @@ namespace Survivor
         void EndRun(bool survived)
         {
             won = survived;
-            int gained = Mathf.RoundToInt(runGold);
+            int bonus = kills / 5 + Mathf.FloorToInt(runTime / 10f) + (survived ? 300 : 0);
+            int gained = Mathf.RoundToInt(runGold) + bonus;
+            lastGained = gained;
             bankGold += gained;
             if (runTime > bestTime) bestTime = runTime;
             SaveMeta();
             overTitle.text = survived ? "생존 성공!" : "쓰러졌다...";
             overTitle.color = survived ? Hex("#ffcd75") : Hex("#e43b44");
-            overStats.text = "생존 시간  " + FormatTime(runTime) + "\n처치  " + kills + "마리\n레벨  " + level + "\n획득 골드  " + gained + " G";
+            overStats.text = "생존 시간  " + FormatTime(runTime) + "\n처치  " + kills + "마리\n레벨  " + level + "\n획득 골드  " + gained + " G  (보너스 " + bonus + ")";
             SetReviveVisible(!survived && reviveLeft && state == State.Playing);
             Play(survived ? sndLevel : sndHurt);
             SetState(State.GameOver);
@@ -769,7 +772,7 @@ namespace Survivor
             reviveLeft = false;
             hp = maxHp;
             invuln = 3f;
-            bankGold -= Mathf.RoundToInt(runGold); // 이어서 하니까 골드는 끝날 때 한 번만
+            bankGold -= lastGained; // 이어서 하니까 골드는 끝날 때 한 번만
             // 주변 적 밀어내기
             foreach (var e in enemies)
             {
