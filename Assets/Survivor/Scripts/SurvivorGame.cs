@@ -235,8 +235,8 @@ namespace Survivor
         static readonly Color[] SkyCol = { Hex("#8fc9d9"), Hex("#e8a77a"), Hex("#2b2f55"), Hex("#141629") };
         static readonly Color[] FogCol = { Hex("#9fd3c7"), Hex("#d9937a"), Hex("#30365e"), Hex("#161a30") };
         static readonly Color[] SunCol = { Hex("#fff4e0"), Hex("#ffb070"), Hex("#8a9bff"), Hex("#6070c0") };
-        static readonly Color[] AmbCol = { Hex("#7d8fa0"), Hex("#8a6f7a"), Hex("#555b8f"), Hex("#424a7c") };
-        static readonly float[] SunPow = { 1.2f, 1.05f, 0.7f, 0.55f };
+        static readonly Color[] AmbCol = { Hex("#64758a"), Hex("#755e6c"), Hex("#555b8f"), Hex("#424a7c") };
+        static readonly float[] SunPow = { 1.0f, 0.95f, 0.65f, 0.5f };
 
         void ApplyAtmosphere(float t01)
         {
@@ -280,18 +280,18 @@ namespace Survivor
             var world = new GameObject("World").transform;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogStartDistance = 22f;
-            RenderSettings.fogEndDistance = 60f;
+            RenderSettings.fogStartDistance = 28f;
+            RenderSettings.fogEndDistance = 70f;
 
             // 바닥: 넓은 풀밭 + 얼룩덜룩한 풀 색 조각
             var ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
             ground.name = "Ground";
             ground.transform.SetParent(world);
             ground.transform.localScale = new Vector3(ArenaHalf * 0.4f, 1f, ArenaHalf * 0.4f);
-            ground.GetComponent<Renderer>().sharedMaterial = Mat(Hex("#3f7d3a"));
+            ground.GetComponent<Renderer>().sharedMaterial = Mat(Hex("#2f6a35"));
             Destroy(ground.GetComponent<Collider>());
             var rnd = new System.Random(3);
-            Color[] grassShades = { Hex("#3f7a38"), Hex("#42803b"), Hex("#45853d"), Hex("#488a40"), Hex("#4b8e42") };
+            Color[] grassShades = { Hex("#2f6a35"), Hex("#336f38"), Hex("#36743a"), Hex("#3a793d"), Hex("#3d7d3f") };
             for (int x = -10; x <= 10; x++)
                 for (int z = -10; z <= 10; z++)
                 {
