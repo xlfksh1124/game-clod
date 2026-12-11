@@ -127,7 +127,7 @@ namespace Survivor
             "이동 속도 +10%",
             "최대 체력 +20, 체력 회복",
             "경험치 끌어당기는 범위 +1.5칸",
-            "주기적으로 주변 아무 곳에 포션을 던져 독 웅덩이를 만들어요",
+            "가까운 적에게 포션을 던져 독 웅덩이를 만들어요",
             "공격을 한 번 막고 1초 무적",
             "떠다니는 검이 적을 쫓아가 베고 돌아와요",
         };
@@ -2744,13 +2744,15 @@ namespace Survivor
                 potionTimer -= dt;
                 if (potionTimer <= 0f)
                 {
-                    // 쿨타임마다 캐릭터 주변 무작위 위치로 던져요
+                    // 쿨타임마다 가까운 적에게 던져요
                     potionTimer = Mathf.Max(1.5f, 4.2f - 0.3f * lv) * cdMul * RMul(9);
                     int count = 1; // 포션은 항상 1개 (레벨업하면 웅덩이가 커져요)
                     for (int c = 0; c < count; c++)
                     {
+                        // 가장 가까운 적에게 던져요 (근처에 적이 없으면 주변 아무 곳에)
+                        var near = Nearest(player.position, 11f);
                         float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
-                        Vector3 tp = player.position + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * UnityEngine.Random.Range(2.5f, 8f);
+                        Vector3 tp = near != null ? near.tr.position : player.position + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * UnityEngine.Random.Range(2.5f, 8f);
                         tp.x = Mathf.Clamp(tp.x, -ArenaHalf, ArenaHalf);
                         tp.z = Mathf.Clamp(tp.z, -ArenaHalf, ArenaHalf);
                         var bottle = Prim(PrimitiveType.Capsule, null, player.position + Vector3.up, new Vector3(0.25f, 0.2f, 0.25f), Hex("#8fdc4a")).transform;
