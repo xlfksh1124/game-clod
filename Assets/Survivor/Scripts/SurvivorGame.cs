@@ -54,7 +54,10 @@ namespace Survivor
             public Transform tr, model;
             public int kind;
             public float hp, maxHp, speed, dmg, radius, xp;
-            public float contactTimer, bladeTimer, punch, hop;
+            public float contactTimer, bladeTimer, punch, hop, slow, flash;
+            public Renderer[] rends;
+            public Material[][] orig;
+            public bool flashing;
             public bool boss;
         }
 
@@ -68,6 +71,8 @@ namespace Survivor
         readonly List<Potion> potions = new List<Potion>();
         readonly List<PoisonPool> pools = new List<PoisonPool>();
         float potionTimer, shieldCd, lastXpCost;
+        bool pendingReflect;
+        Material flashMat;
         TextMesh skipLabel;
         Transform shieldFx;
 
@@ -110,6 +115,23 @@ namespace Survivor
             Hex("#73eff7"), Hex("#c0cbdc"), Hex("#ef7d57"), Hex("#ffcd75"),
             Hex("#e43b44"), Hex("#b55088"), Hex("#38b764"), Hex("#ff6b8b"), Hex("#41a6f6"), Hex("#8fdc4a"), Hex("#ffe9a0"),
         };
+        // 5레벨(최대) 강화는 특성으로 바뀌어요
+        static readonly string[] TraitName = { "속사", "칼날 폭풍", "유성우", "연쇄 번개", "광전사", "가속", "질풍", "재생의 심장", "블랙홀", "맹독", "반사 방패" };
+        static readonly string[] TraitDesc =
+        {
+            "화살 발사 간격이 절반, 적 2마리 관통",
+            "칼날 8개가 더 넓고 2배 빠르게 돌아요",
+            "화염구를 한 번에 3개씩 던져요",
+            "번개가 한 번에 8줄기 떨어져요",
+            "체력이 절반 이하면 데미지 +50%",
+            "모든 스킬 쿨타임 -20%",
+            "이동 속도 +25%",
+            "매초 최대 체력의 1%씩 회복",
+            "끌어당기는 범위 +5칸",
+            "독 데미지 2배, 웅덩이 위 적은 절반 속도",
+            "막을 때 주변 적에게 큰 피해를 주고 밀쳐내요",
+        };
+        bool Trait(int skill) => skillLv[skill] >= SkillMax;
         static bool IsAttackSkill(int i) => i <= 3 || i == 9;
         const int SkillMax = 5;
 
@@ -908,6 +930,7 @@ namespace Survivor
             if (shieldFx != null) Destroy(shieldFx.gameObject);
             shieldFx = null;
             shieldCd = 0f;
+            pendingReflect = false;
             foreach (var pl in pools) Destroy(pl.tr.gameObject);
             pools.Clear();
             foreach (var b in blades) if (b != null) Destroy(b.gameObject);
@@ -1138,7 +1161,7 @@ namespace Survivor
             runTime += dt;
             invuln -= dt;
             hurtFlash -= dt;
-            hp = Mathf.Min(maxHp, hp + regen * dt);
+            hp = Mathf.Min(maxHp, hp + (regen + (Trait(7) ? maxHp * 0.01f : 0f)) * dt);
 
             // 이동
             Vector3 mv = MoveInput();
@@ -1162,6 +1185,20 @@ namespace Survivor
             UpdateWeapons(dt);
             UpdateEnemies(dt);
             UpdateBullets(dt);
+            if (pendingReflect)
+            {
+                pendingReflect = false;
+                var near = new List<Enemy>();
+                foreach (var e in enemies)
+                {
+                    Vector3 d = e.tr.position - player.position;
+                    d.y = 0f;
+                    if (d.magnitude > 4.5f) continue;
+                    if (!e.boss) e.tr.position = player.position + (d.sqrMagnitude > 0.01f ? d.normalized : Vector3.forward) * 4.5f;
+                    near.Add(e);
+                }
+                foreach (var e in near) DamageEnemy(e, 60f, Hex("#ffe9a0"));
+            }
             UpdatePickups(dt);
 
             if (runTime >= WinTime) EndRun(true);
@@ -1216,6 +1253,9 @@ namespace Survivor
             };
             e.hp = e.maxHp;
             e.model = MakeModel(EnemyModel[kind], tr);
+            e.rends = e.model.GetComponentsInChildren<Renderer>();
+            e.orig = new Material[e.rends.Length][];
+            for (int r = 0; r < e.rends.Length; r++) e.orig[r] = e.rends[r].sharedMaterials;
             if (e.boss) e.model.localScale = Vector3.one * 2.4f;
             enemies.Add(e);
         }
@@ -1230,7 +1270,10 @@ namespace Survivor
                 to.y = 0f;
                 float dist = to.magnitude;
                 Vector3 dir = dist > 0.01f ? to / dist : Vector3.zero;
-                e.tr.position += dir * e.speed * dt;
+                e.slow -= dt;
+                e.flash -= dt;
+                SetFlash(e, e.flash > 0f);
+                e.tr.position += dir * e.speed * (e.slow > 0f ? 0.5f : 1f) * dt;
                 if (dir.sqrMagnitude > 0f) e.tr.rotation = Quaternion.LookRotation(dir);
                 e.contactTimer -= dt;
                 e.bladeTimer -= dt;
@@ -1302,6 +1345,7 @@ namespace Survivor
                 Burst(player.position + Vector3.up, 2.2f, Hex("#ffe9a0"));
                 Play(sndLevel, 0.35f);
                 SpawnFloater(player.position + Vector3.up * 2.2f, "막음!", Hex("#ffe9a0"), 0.45f);
+                if (Trait(10)) pendingReflect = true; // 적 목록을 도는 중일 수 있어서 다음 단계에서 처리해요
                 return;
             }
             float d = dmg * dmgTaken;
@@ -1329,13 +1373,36 @@ namespace Survivor
             return best;
         }
 
+        void SetFlash(Enemy e, bool on)
+        {
+            if (e.flashing == on || e.rends == null) return;
+            e.flashing = on;
+            if (flashMat == null)
+            {
+                flashMat = new Material(spriteMat != null ? spriteMat.shader : litShader) { color = Color.white };
+                if (spriteMat == null) { flashMat.EnableKeyword("_EMISSION"); flashMat.SetColor("_EmissionColor", Color.white); }
+            }
+            for (int r = 0; r < e.rends.Length; r++)
+            {
+                if (e.rends[r] == null) continue;
+                if (on)
+                {
+                    var arr = new Material[e.orig[r].Length];
+                    for (int m = 0; m < arr.Length; m++) arr[m] = flashMat;
+                    e.rends[r].sharedMaterials = arr;
+                }
+                else e.rends[r].sharedMaterials = e.orig[r];
+            }
+        }
+
         void DamageEnemy(Enemy e, float dmg, Color col)
         {
             if (e.hp <= 0f) return;
             bool crit = UnityEngine.Random.value < critChance;
-            float d = dmg * dmgMul * (crit ? 2f : 1f);
+            float d = dmg * dmgMul * (crit ? 2f : 1f) * (Trait(4) && hp <= maxHp * 0.5f ? 1.5f : 1f);
             e.hp -= d;
             e.punch = 1f;
+            e.flash = 0.09f; // 맞으면 몸이 하얗게 번쩍
             SpawnFloater(e.tr.position + Vector3.up * (e.boss ? 4.2f : 1.9f), (crit ? "치명! " : "") + Mathf.CeilToInt(d), crit ? Hex("#ff4d4d") : col, crit ? 0.6f : 0.42f);
             if (hitSoundCd <= 0f) { Play(sndHit, 0.35f); hitSoundCd = 0.06f; }
             if (e.hp <= 0f) KillEnemy(e);
@@ -1377,7 +1444,7 @@ namespace Survivor
                     var target = Nearest(player.position, 16f);
                     if (target != null)
                     {
-                        arrowTimer = 0.7f * cdMul;
+                        arrowTimer = (Trait(0) ? 0.35f : 0.7f) * cdMul;
                         int shots = 1 + (lv >= 2 ? 1 : 0) + (lv >= 4 ? 1 : 0);
                         Vector3 baseDir = target.tr.position - player.position;
                         baseDir.y = 0f;
@@ -1394,7 +1461,7 @@ namespace Survivor
 
             // 1. 회전 칼날
             lv = skillLv[1];
-            int bladeCount = lv > 0 ? lv + 1 : 0;
+            int bladeCount = lv >= SkillMax ? 8 : lv > 0 ? lv + 1 : 0;
             while (blades.Count < bladeCount)
             {
                 var b = Prim(PrimitiveType.Cube, null, Vector3.zero, new Vector3(0.18f, 0.12f, 1.1f), Hex("#f4f4f4")).transform;
@@ -1403,8 +1470,8 @@ namespace Survivor
             }
             if (bladeCount > 0)
             {
-                bladeAngle += dt * (2.6f + 0.2f * lv);
-                float radius = 2.1f + 0.15f * lv;
+                bladeAngle += dt * (2.6f + 0.2f * lv) * (lv >= SkillMax ? 2f : 1f);
+                float radius = 2.1f + 0.15f * lv + (lv >= SkillMax ? 0.8f : 0f);
                 for (int i = 0; i < blades.Count; i++)
                 {
                     float a = bladeAngle + i * Mathf.PI * 2f / blades.Count;
@@ -1437,8 +1504,13 @@ namespace Survivor
                     if (target != null)
                     {
                         fireTimer = (3.2f - 0.3f * lv) * cdMul;
-                        var ball = Prim(PrimitiveType.Sphere, null, player.position + Vector3.up, Vector3.one * 0.5f, Hex("#ef7d57")).transform;
-                        fireballs.Add(new Fireball { tr = ball, start = player.position + Vector3.up, target = target.tr.position, dmg = 22f + 10f * lv, radius = 1.9f + 0.3f * lv });
+                        int balls = lv >= SkillMax ? 3 : 1;
+                        for (int fb = 0; fb < balls; fb++)
+                        {
+                            var tgt = fb == 0 ? target : (RandomEnemy(10f) ?? target);
+                            var ball = Prim(PrimitiveType.Sphere, null, player.position + Vector3.up, Vector3.one * 0.5f, Hex("#ef7d57")).transform;
+                            fireballs.Add(new Fireball { tr = ball, start = player.position + Vector3.up, target = tgt.tr.position, dmg = 22f + 10f * lv, radius = 1.9f + 0.3f * lv });
+                        }
                     }
                 }
             }
@@ -1451,7 +1523,7 @@ namespace Survivor
                 if (boltTimer <= 0f && enemies.Count > 0)
                 {
                     boltTimer = (2.4f - 0.2f * lv) * cdMul;
-                    for (int s = 0; s < lv; s++)
+                    for (int s = 0; s < (lv >= SkillMax ? 8 : lv); s++)
                     {
                         var e = RandomEnemy(11f);
                         if (e == null) break;
@@ -1472,7 +1544,7 @@ namespace Survivor
                 {
                     // 쿨타임마다 캐릭터 주변 무작위 위치로 던져요
                     potionTimer = (4.2f - 0.35f * lv) * cdMul;
-                    int count = 1 + (lv >= 3 ? 1 : 0) + (lv >= 5 ? 1 : 0);
+                    int count = 1; // 포션은 항상 1개 (레벨업하면 웅덩이가 커져요)
                     for (int c = 0; c < count; c++)
                     {
                         float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
@@ -1500,7 +1572,7 @@ namespace Survivor
                 var bub = Prim(PrimitiveType.Cylinder, puddle, new Vector3(0f, 0.6f, 0f), new Vector3(0.7f, 1f, 0.7f), Hex("#a8f060")).transform;
                 bub.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
                 float life = 3f + 0.4f * plv;
-                pools.Add(new PoisonPool { tr = puddle, bubble = bub, pos = pt.target, radius = rad, life = life, maxLife = life, tick = 0f, dmg = 4f + 2.5f * plv });
+                pools.Add(new PoisonPool { tr = puddle, bubble = bub, pos = pt.target, radius = rad, life = life, maxLife = life, tick = 0f, dmg = (4f + 2.5f * plv) * (plv >= SkillMax ? 2f : 1f) });
                 Burst(pt.target + Vector3.up * 0.3f, 1.2f, Hex("#8fdc4a"));
                 Destroy(pt.tr.gameObject);
                 potions.RemoveAt(i);
@@ -1521,7 +1593,7 @@ namespace Survivor
                         var e = enemies[j];
                         Vector3 d = e.tr.position - pl.pos;
                         d.y = 0f;
-                        if (d.magnitude < pl.radius + e.radius * 0.5f) DamageEnemy(e, pl.dmg, Hex("#8fdc4a"));
+                        if (d.magnitude < pl.radius + e.radius * 0.5f) { if (Trait(9)) e.slow = 0.6f; DamageEnemy(e, pl.dmg, Hex("#8fdc4a")); }
                     }
                 }
                 if (pl.life <= 0f)
@@ -1726,8 +1798,10 @@ namespace Survivor
                 }
                 cardIcon[k].color = SkillColor[pick];
                 cardTitle[k].text = SkillName[pick];
-                cardDesc[k].text = skillLv[pick] == 0 ? SkillDesc[pick] : UpgradeDesc(pick, skillLv[pick] + 1);
-                cardLv[k].text = skillLv[pick] == 0 ? "새로 얻기!" : "Lv." + skillLv[pick] + " → " + (skillLv[pick] + 1);
+                bool trait = skillLv[pick] == SkillMax - 1;
+                if (trait) cardTitle[k].text = SkillName[pick] + " ★ " + TraitName[pick];
+                cardDesc[k].text = skillLv[pick] == 0 ? SkillDesc[pick] : trait ? TraitDesc[pick] : UpgradeDesc(pick, skillLv[pick] + 1);
+                cardLv[k].text = skillLv[pick] == 0 ? "새로 얻기!" : trait ? "특성!" : "Lv." + skillLv[pick] + " → " + (skillLv[pick] + 1);
             }
             Play(sndLevel, 0.7f);
             SetState(State.LevelUp);
@@ -1754,7 +1828,7 @@ namespace Survivor
                 case 8: return "끌어당기는 범위 +1.5칸 더";
                 case 9:
                 {
-                    string extra = to == 3 ? ", 포션 2개씩" : to == 5 ? ", 포션 3개씩" : "";
+                    string extra = "";
                     return "독 데미지 " + (4 + 2.5f * from).ToString("0.#", CultureInfo.InvariantCulture) + " → " + (4 + 2.5f * to).ToString("0.#", CultureInfo.InvariantCulture)
                         + ", 웅덩이 더 넓고 오래" + extra;
                 }
@@ -1779,14 +1853,16 @@ namespace Survivor
             else
             {
                 skillLv[s]++;
+                bool trait = skillLv[s] == SkillMax;
                 switch (s)
                 {
-                    case 4: dmgMul += 0.15f; break;
-                    case 5: cdMul *= 0.92f; break;
-                    case 6: moveSpeed *= 1.1f; break;
-                    case 7: maxHp += 20f; hp = Mathf.Min(maxHp, hp + maxHp * 0.3f); break;
-                    case 8: magnet += 1.5f; break;
+                    case 4: if (!trait) dmgMul += 0.15f; break;               // 특성: 광전사 (DamageEnemy에서)
+                    case 5: cdMul *= trait ? 0.8f : 0.92f; break;
+                    case 6: moveSpeed *= trait ? 1.25f : 1.1f; break;
+                    case 7: if (!trait) maxHp += 20f; hp = Mathf.Min(maxHp, hp + maxHp * 0.3f); break;  // 특성: 재생 (UpdateRun에서)
+                    case 8: magnet += trait ? 5f : 1.5f; break;
                 }
+                if (trait) ShowBanner("특성 획득! " + TraitName[s], Hex("#ffcd75"));
             }
             SetState(State.Playing);
             // 한 번에 여러 레벨이 오르면 이어서 고르기
