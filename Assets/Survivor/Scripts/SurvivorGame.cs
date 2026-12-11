@@ -43,7 +43,7 @@ namespace Survivor
         const float ArenaHalf = 38f;          // 맵 크기 (가운데에서 끝까지)
         const float BaseMoveSpeed = 5.5f;
         const float BaseMaxHp = 100f;
-        const float BaseMagnet = 5f;
+        const float BaseMagnet = 0f;          // 처음엔 끌어당기기 없음: 직접 밟아야 먹어요
         const int MaxEnemies = 220;
         const float BossEvery = 120f;         // 2분마다 보스
         const float ModelYaw = 0f;            // 블렌더 모델이 뒤를 보고 있으면 180으로 바꾸세요
@@ -94,7 +94,7 @@ namespace Survivor
             "모든 스킬 쿨타임 -8%",
             "이동 속도 +10%",
             "최대 체력 +20, 체력 회복",
-            "경험치 끌어당기는 범위 +30%",
+            "경험치 끌어당기는 범위 +1.5칸",
         };
         static readonly Color[] SkillColor =
         {
@@ -114,7 +114,7 @@ namespace Survivor
         {
             "공격력 +10%", "쿨타임 -6%", "치명타 +5% (2배 피해)",
             "최대 체력 +10%", "받는 피해 -5%", "초당 체력 0.3 회복",
-            "이동 속도 +5%", "자석 범위 +15%", "골드 획득 +15%", "쓰러지면 한 번 부활",
+            "이동 속도 +5%", "시작 자석 범위 +0.5칸", "골드 획득 +15%", "쓰러지면 한 번 부활",
         };
         static readonly int[] TreeMax = { 5, 5, 5, 5, 5, 5, 5, 5, 5, 1 };
         static readonly int[] TreeBaseCost = { 40, 60, 90, 40, 60, 90, 40, 60, 90, 1500 };
@@ -907,7 +907,7 @@ namespace Survivor
             maxHp = BaseMaxHp * (1f + 0.1f * treeLv[3]);
             hp = maxHp;
             moveSpeed = BaseMoveSpeed * (1f + 0.05f * treeLv[6]);
-            magnet = BaseMagnet * (1f + 0.15f * treeLv[7]);
+            magnet = BaseMagnet + 0.5f * treeLv[7];
             dmgMul = 1f + 0.1f * treeLv[0];
             cdMul = 1f / (1f + 0.06f * treeLv[1]);
             critChance = 0.05f * treeLv[2];
@@ -1526,11 +1526,11 @@ namespace Survivor
                 Vector3 d = pp - g.tr.position;
                 float dist = d.magnitude;
                 if (!g.pulled && dist < magnet) g.pulled = true;
-                if (!g.pulled && dist < magnet * 2.5f) g.tr.position += d.normalized * 0.6f * dt; // 멀리 있는 보석도 천천히 다가옴
+                if (!g.pulled && magnet > 0f && dist < magnet * 2.5f) g.tr.position += d.normalized * 0.6f * dt; // 멀리 있는 보석도 천천히 다가옴
                 if (g.pulled) g.tr.position += d.normalized * Mathf.Min(dist, Mathf.Max(12f, 10f + (magnet - dist) * 3f) * dt);
                 if (g.coin) g.tr.Rotate(0f, 0f, 180f * dt, Space.Self);
                 else g.tr.rotation = Quaternion.Euler(45f, runTime * 120f, 45f);
-                if (dist < 0.6f)
+                if (dist < 0.8f)
                 {
                     if (g.coin)
                     {
@@ -1613,7 +1613,7 @@ namespace Survivor
                     case 5: cdMul *= 0.92f; break;
                     case 6: moveSpeed *= 1.1f; break;
                     case 7: maxHp += 20f; hp = Mathf.Min(maxHp, hp + maxHp * 0.3f); break;
-                    case 8: magnet *= 1.3f; break;
+                    case 8: magnet += 1.5f; break;
                 }
             }
             SetState(State.Playing);
