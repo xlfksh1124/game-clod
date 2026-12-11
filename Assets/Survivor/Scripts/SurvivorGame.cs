@@ -2119,6 +2119,8 @@ namespace Survivor
         }
 
         // ---------- 레벨업 ----------
+        float CardWeight(int skill) => (IsAttackSkill(skill) ? 3f : 1f) * (skillLv[skill] > 0 ? 2.5f : 1f);
+
         void OpenLevelUp()
         {
             var pool = new List<int>();
@@ -2129,14 +2131,14 @@ namespace Survivor
                 int pick = -1;
                 if (pool.Count > 0)
                 {
-                    // 공격 기술은 강화 기술보다 3배 잘 나와요
+                    // 공격 기술은 3배, 이미 찍은 기술은 2.5배 더 잘 나와요
                     float total = 0f;
-                    foreach (int c in pool) total += IsAttackSkill(c) ? 3f : 1f;
+                    foreach (int c in pool) total += CardWeight(c);
                     float roll = UnityEngine.Random.value * total;
                     int idx = pool.Count - 1;
                     for (int j = 0; j < pool.Count; j++)
                     {
-                        roll -= IsAttackSkill(pool[j]) ? 3f : 1f;
+                        roll -= CardWeight(pool[j]);
                         if (roll <= 0f) { idx = j; break; }
                     }
                     pick = pool[idx];
