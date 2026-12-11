@@ -1347,6 +1347,8 @@ namespace Survivor
             kills++;
             Vector3 p = e.tr.position;
             Burst(p + Vector3.up * 0.6f, e.boss ? 3.5f : 1.2f, e.boss ? Hex("#ffcd75") : Hex("#c0cbdc"));
+            // 처치 경험치: 잡는 순간 바로 조금 들어와요
+            GainXp(e.xp * 0.5f);
             // 경험치 보석
             if (pickups.Count < 350) SpawnPickup(p, e.xp, false);
             else GainXp(e.xp);
