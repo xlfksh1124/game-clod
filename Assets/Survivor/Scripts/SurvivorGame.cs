@@ -102,7 +102,7 @@ namespace Survivor
 
         // 적 종류: 슬라임, 박쥐, 고블린, 해골, 해골 왕(보스)
         static readonly string[] EnemyModel = { "Slime", "Bat", "Goblin", "Skeleton", "SkeletonKing", "SkeletonKing", "SkeletonRider" };  // 5: 빨간 해골왕 (색만 다름), 6: 해골마 탄 스켈레톤 (엘리트)
-        static readonly float[] EnemyHp = { 10, 8, 12, 22, 2000, 2600, 160 };
+        static readonly float[] EnemyHp = { 10, 8, 12, 22, 2000, 3900, 160 };
         static readonly float[] EnemySpeed = { 2.2f, 4.3f, 4.0f, 2.3f, 2.7f, 3.0f, 4.4f };
         static readonly float[] EnemyDmg = { 4, 4, 7, 11, 22, 30, 15 };
         static readonly float[] EnemyXp = { 1, 1, 2, 3, 40, 80, 12 };
