@@ -1467,7 +1467,7 @@ namespace Survivor
         void ShowStageSelect()
         {
             SetState(State.Stage);
-            stageInfo.text = "x-3 스테이지는 빨간 해골왕을 쓰러뜨려야 클리어!";
+            stageInfo.text = "";
             for (int i = 0; i < StageCount; i++)
             {
                 var b = stageBtn[i];
