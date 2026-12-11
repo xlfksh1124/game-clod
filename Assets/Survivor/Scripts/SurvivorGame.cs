@@ -267,7 +267,7 @@ namespace Survivor
         readonly SpriteRenderer[] cardIcon = new SpriteRenderer[3];
         readonly int[] cardSkill = new int[3];
         TextMesh overTitle, overStats;
-        UIButton reviveBtn;
+        UIButton reviveBtn, nextStageBtn;
         SpriteRenderer joyBase, joyKnob, hurtVignette;
 
         // 소리 (코드로 만든 효과음)
@@ -1644,6 +1644,8 @@ namespace Survivor
             overTitle = Text(t, "", new Vector2(0f, 4.6f), 0.95f, Color.white, TextAnchor.MiddleCenter, 55);
             overStats = Text(t, "", new Vector2(0f, 2.2f), 0.38f, Hex("#c0cbdc"), TextAnchor.MiddleCenter, 55);
             reviveBtn = Button(t, new Vector2(0f, -0.6f), new Vector2(7.4f, 1.0f), Hex("#ff6b8b"), "부활하기 (레벨업 3번 + 3초 무적)", 0.34f, Revive, 56);
+            nextStageBtn = Button(t, new Vector2(0f, -0.6f), new Vector2(7.4f, 1.0f), Hex("#ffcd75"), "", 0.38f, GoNextStage, 56);
+            nextStageBtn.label.color = Hex("#1a1c2c");
             Button(t, new Vector2(0f, -2.0f), new Vector2(5.2f, 1.0f), Hex("#38b764"), "다시 하기", 0.42f, StartRun, 56);
             Button(t, new Vector2(0f, -3.4f), new Vector2(5.2f, 1.0f), Hex("#566c86"), "타이틀로", 0.42f, ShowTitle, 56);
             overScreen.SetActive(false);
@@ -1896,11 +1898,23 @@ namespace Survivor
             overStats.text = "생존 시간  " + FormatTime(runTime) + "\n처치  " + kills + "마리\n레벨  " + level + "\n획득 골드  " + gained + " G  (보너스 " + bonus + ")"
                 + (newUnlock && stageCleared < StageCount ? "\n\n" + StageName(stageCleared) + " 스테이지가 열렸어요!" : newUnlock ? "\n\n모든 스테이지를 깼어요!" : "");
             SetReviveVisible(!survived && reviveLeft && state == State.Playing);
+            bool hasNext = survived && stage + 1 < StageCount && StageOpen(stage + 1);
+            nextStageBtn.t.gameObject.SetActive(hasNext);
+            if (hasNext) nextStageBtn.label.text = "다음 스테이지로 >  " + StageName(stage + 1);
             Play(survived ? sndLevel : sndHurt);
             SetState(State.GameOver);
         }
 
         void SetReviveVisible(bool v) => reviveBtn.t.gameObject.SetActive(v);
+
+        void GoNextStage()
+        {
+            if (stage + 1 >= StageCount || !StageOpen(stage + 1)) return;
+            stage++;
+            SaveMeta();
+            StartRun();
+            ShowBanner(StageName(stage) + "  /  " + JobName[job], StageColor(stage));
+        }
 
         void Revive()
         {
