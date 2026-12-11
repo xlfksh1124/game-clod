@@ -98,7 +98,7 @@ namespace Survivor
 
         // 적 종류: 슬라임, 박쥐, 고블린, 해골, 해골 왕(보스)
         static readonly string[] EnemyModel = { "Slime", "Bat", "Goblin", "Skeleton", "SkeletonKing", "SkeletonKing", "SkeletonKing" };  // 5: 빨간 해골왕 (색만 다름), 6: 엘리트 해골왕 (작은 쫄몹)
-        static readonly float[] EnemyHp = { 12, 8, 14, 50, 2000, 2600, 260 };
+        static readonly float[] EnemyHp = { 10, 8, 12, 22, 2000, 2600, 200 };
         static readonly float[] EnemySpeed = { 2.2f, 4.3f, 4.0f, 2.3f, 2.7f, 3.0f, 2.6f };
         static readonly float[] EnemyDmg = { 4, 4, 7, 11, 22, 30, 15 };
         static readonly float[] EnemyXp = { 1, 1, 2, 3, 40, 80, 12 };
@@ -797,6 +797,9 @@ namespace Survivor
 
         Transform hudTop;
         UIButton pauseBtn, testTimeBtn;
+        GameObject bossBar;
+        SpriteRenderer bossFill;
+        TextMesh bossName;
 
         void BuildHud()
         {
@@ -810,6 +813,13 @@ namespace Survivor
             goldText = Text(hudTop, "", new Vector2(-4.3f, -1.45f), 0.32f, Hex("#ffcd75"), TextAnchor.MiddleLeft, 3);
             Box(hudTop, new Vector2(0f, -1.75f), new Vector2(3.4f, 0.28f), Hex("#333c57"), 1);
             hpFill = Box(hudTop, new Vector2(-1.7f, -1.75f), new Vector2(3.4f, 0.28f), Hex("#e43b44"), 2, WhiteLeft);
+            // 보스 체력바 (보스가 있을 때만 보여요)
+            bossBar = Group("BossBar", hudTop).gameObject;
+            Box(bossBar.transform, new Vector2(0f, -2.6f), new Vector2(6.8f, 0.56f), Hex("#1a1c2c"), 4);
+            Box(bossBar.transform, new Vector2(0f, -2.6f), new Vector2(6.6f, 0.4f), Hex("#333c57"), 5);
+            bossFill = Box(bossBar.transform, new Vector2(-3.3f, -2.6f), new Vector2(6.6f, 0.4f), Hex("#e43b44"), 6, WhiteLeft);
+            bossName = Text(bossBar.transform, "", new Vector2(0f, -2.6f), 0.28f, Color.white, TextAnchor.MiddleCenter, 7);
+            bossBar.SetActive(false);
             pauseBtn = Button(hudTop, new Vector2(3.9f, -1.1f), new Vector2(0.9f, 0.9f), Hex("#333c57"), "II", 0.4f, () => { if (state == State.Playing) ShowPause(); });
             // 테스트용: 시간 1분 앞당기기
             testTimeBtn = Button(hudTop, new Vector2(3.9f, -2.15f), new Vector2(1.1f, 0.8f), Hex("#5d275d"), "+1분", 0.28f, () => { if (state == State.Playing && bossIntroT <= 0f) { runTime += 60f; ShowBanner(FormatTime(runTime) + "로 이동", Hex("#c0cbdc")); } });
@@ -1289,7 +1299,10 @@ namespace Survivor
             Vector3 p = player.position + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * UnityEngine.Random.Range(15f, 19f);
             p.x = Mathf.Clamp(p.x, -ArenaHalf, ArenaHalf);
             p.z = Mathf.Clamp(p.z, -ArenaHalf, ArenaHalf);
-            float scale = 1f + runTime / 60f; // 시간이 지날수록 단단해져요
+            // 시간이 지날수록 단단해져요. 쫄몹은 한두 대에 죽게 천천히, 보스는 조금 더 빠르게
+            bool isBoss = kind == 4 || kind == 5;
+            float scale = isBoss ? (1f + runTime / 300f) * StageHp[stage]
+                                 : (1f + runTime / 240f) * Mathf.Lerp(1f, StageHp[stage], 0.5f);
             var tr = new GameObject("Enemy").transform;
             tr.position = p;
             var e = new Enemy
@@ -1297,7 +1310,7 @@ namespace Survivor
                 tr = tr,
                 kind = kind,
                 boss = kind == 4 || kind == 5,
-                maxHp = EnemyHp[kind] * scale * StageHp[stage],
+                maxHp = EnemyHp[kind] * scale,
                 speed = EnemySpeed[kind] * UnityEngine.Random.Range(0.9f, 1.1f),
                 dmg = EnemyDmg[kind] * (1f + runTime / 300f) * StageDmg[stage],
                 radius = EnemyRadius[kind],
@@ -2203,6 +2216,14 @@ namespace Survivor
             pauseBtn.t.localPosition = new Vector3(uiW - 0.65f, -1.1f, 0f);
             testTimeBtn.t.localPosition = new Vector3(uiW - 0.75f, -2.15f, 0f);
             hpFill.transform.localScale = new Vector3(3.4f * Mathf.Clamp01(hp / maxHp), 0.28f, 1f);
+            Enemy boss = null;
+            foreach (var en in enemies) if (en.boss && en.hp > 0f && (boss == null || en.kind > boss.kind)) boss = en;
+            bossBar.SetActive(boss != null && bossIntroT <= 0f);
+            if (boss != null)
+            {
+                bossFill.transform.localScale = new Vector3(6.6f * Mathf.Clamp01(boss.hp / boss.maxHp), 0.4f, 1f);
+                bossName.text = (boss.kind == 5 ? "빨간 해골왕" : "해골 왕") + "  " + Mathf.CeilToInt(boss.hp) + " / " + Mathf.CeilToInt(boss.maxHp);
+            }
             float v = Mathf.Clamp01(hurtFlash / 0.25f) * 0.35f + (hp < maxHp * 0.25f ? 0.08f + 0.06f * Mathf.Sin(Time.time * 6f) : 0f);
             hurtVignette.color = new Color(0.9f, 0.1f, 0.1f, state == State.Playing ? v : 0f);
         }
