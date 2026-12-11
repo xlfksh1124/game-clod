@@ -157,18 +157,18 @@ namespace Survivor
         {
             "날카로운 칼날", "빠른 손", "치명 일격",
             "튼튼한 몸", "강철 피부", "재생",
-            "바람 걸음", "자석", "황금 손",
+            "바람 걸음", "자석", "황금 손", "지혜",
         };
         static readonly string[] TreeDesc =
         {
             "공격력 +10%", "쿨타임 -6%", "치명타 +5% (2배 피해)",
             "최대 체력 +10%", "받는 피해 -5%", "초당 체력 0.3 회복",
-            "이동 속도 +5%", "시작 자석 범위 +0.5칸", "골드 획득 +15%",
+            "이동 속도 +5%", "시작 자석 범위 +0.5칸", "골드 획득 +15%", "경험치 획득 +10%",
         };
-        static readonly int[] TreeMax = { 5, 5, 5, 5, 5, 5, 5, 5, 5 };
-        static readonly int[] TreeBaseCost = { 40, 60, 90, 40, 60, 90, 40, 60, 90 };
-        static readonly int[] TreeCol = { 0, 0, 0, 1, 1, 1, 2, 2, 2 };   // 공격 / 방어 / 유틸
-        static readonly int[] TreeRow = { 0, 1, 2, 0, 1, 2, 0, 1, 2 };
+        static readonly int[] TreeMax = { 5, 5, 5, 5, 5, 5, 5, 5, 5, 5 };
+        static readonly int[] TreeBaseCost = { 40, 60, 90, 40, 60, 90, 40, 60, 90, 120 };
+        static readonly int[] TreeCol = { 0, 0, 0, 1, 1, 1, 2, 2, 2, 2 };   // 공격 / 방어 / 유틸
+        static readonly int[] TreeRow = { 0, 1, 2, 0, 1, 2, 0, 1, 2, 3 };
         static readonly string[] TreeColName = { "공격", "방어", "유틸" };
         static readonly Color[] TreeColColor = { Hex("#e43b44"), Hex("#41a6f6"), Hex("#38b764") };
 
@@ -207,7 +207,7 @@ namespace Survivor
         // 영구 데이터
         int bankGold;
         float bestTime;
-        readonly int[] treeLv = new int[9];
+        readonly int[] treeLv = new int[10];
 
         // 입력
         bool joyActive;
@@ -221,7 +221,7 @@ namespace Survivor
         TextMesh stageInfo;
         GameObject titleScreen, treeScreen, hud, levelScreen, pauseScreen, overScreen, joyRoot;
         TextMesh titleBest, titleGold, treeGold, treeInfo;
-        readonly UIButton[] treeBtn = new UIButton[9];
+        readonly UIButton[] treeBtn = new UIButton[10];
         SpriteRenderer xpFill, hpFill;
         TextMesh timerText, killText, goldText, levelText;
         readonly UIButton[] cardBtn = new UIButton[3];
@@ -2107,7 +2107,7 @@ namespace Survivor
 
         void GainXp(float v)
         {
-            xp += v;
+            xp += v * (1f + 0.1f * treeLv[9]);   // 스킬 트리: 지혜
             if (xp >= xpNeed && state == State.Playing)
             {
                 xp -= xpNeed;
