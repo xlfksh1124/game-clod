@@ -141,7 +141,7 @@ namespace Survivor
         static readonly string[] TraitDesc =
         {
             "화살 발사 간격이 절반, 적 2마리 관통",
-            "칼날 10개가 더 넓고 2배 빠르게 돌아요",
+            "칼날 10개가 빨라졌다 느려졌다 하며 돌아요 (칼날 데미지는 조금 낮아져요)",
             "화염구를 한 번에 3개씩 던져요",
             "번개가 한 번에 12줄기 떨어져요",
             "체력이 절반 이하면 데미지 +50%",
@@ -2572,7 +2572,9 @@ namespace Survivor
             }
             if (bladeCount > 0)
             {
-                bladeAngle += dt * (2.6f + 0.2f * lv) * (Trait(1) ? 2f : 1f) / RMul(1);
+                // 칼날 폭풍: 빨라졌다 느려졌다 해요 (0.6배 ~ 1.8배)
+                float stormSpeed = Trait(1) ? 0.6f + 1.2f * (0.5f + 0.5f * Mathf.Sin(runTime * 1.1f)) : 1f;
+                bladeAngle += dt * (2.6f + 0.2f * lv) * stormSpeed / RMul(1);
                 float radius = (2.1f + 0.15f * lv + (Trait(1) ? 0.8f : bigBlade ? 0.6f : 0f)) * AMul(1) * (1f + Mathf.Sin(Mathf.Clamp01(bladePulse) * Mathf.PI) * 1.2f);
                 for (int i = 0; i < blades.Count; i++)
                 {
@@ -2591,7 +2593,7 @@ namespace Survivor
                         {
                             e.bladeTimer = 0.3f;
                             e.lastBlade = i;
-                            DamageEnemy(e, (7f + 3f * lv) * (bigBlade ? 2f : 1f) * WMul(1), Hex("#f4f4f4"));
+                            DamageEnemy(e, (7f + 3f * lv) * (bigBlade ? 2f : 1f) * (Trait(1) ? 0.55f : 1f) * WMul(1), Hex("#f4f4f4"));
                             if (TraitC(1)) hp = Mathf.Min(maxHp, hp + 1f);
                         }
                     }
