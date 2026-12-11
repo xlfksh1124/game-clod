@@ -157,18 +157,18 @@ namespace Survivor
         {
             "날카로운 칼날", "빠른 손", "치명 일격",
             "튼튼한 몸", "강철 피부", "재생",
-            "바람 걸음", "자석", "황금 손", "불사조",
+            "바람 걸음", "자석", "황금 손",
         };
         static readonly string[] TreeDesc =
         {
             "공격력 +10%", "쿨타임 -6%", "치명타 +5% (2배 피해)",
             "최대 체력 +10%", "받는 피해 -5%", "초당 체력 0.3 회복",
-            "이동 속도 +5%", "시작 자석 범위 +0.5칸", "골드 획득 +15%", "쓰러지면 한 번 부활",
+            "이동 속도 +5%", "시작 자석 범위 +0.5칸", "골드 획득 +15%",
         };
-        static readonly int[] TreeMax = { 5, 5, 5, 5, 5, 5, 5, 5, 5, 1 };
-        static readonly int[] TreeBaseCost = { 40, 60, 90, 40, 60, 90, 40, 60, 90, 1500 };
-        static readonly int[] TreeCol = { 0, 0, 0, 1, 1, 1, 2, 2, 2, 2 };   // 공격 / 방어 / 유틸
-        static readonly int[] TreeRow = { 0, 1, 2, 0, 1, 2, 0, 1, 2, 3 };
+        static readonly int[] TreeMax = { 5, 5, 5, 5, 5, 5, 5, 5, 5 };
+        static readonly int[] TreeBaseCost = { 40, 60, 90, 40, 60, 90, 40, 60, 90 };
+        static readonly int[] TreeCol = { 0, 0, 0, 1, 1, 1, 2, 2, 2 };   // 공격 / 방어 / 유틸
+        static readonly int[] TreeRow = { 0, 1, 2, 0, 1, 2, 0, 1, 2 };
         static readonly string[] TreeColName = { "공격", "방어", "유틸" };
         static readonly Color[] TreeColColor = { Hex("#e43b44"), Hex("#41a6f6"), Hex("#38b764") };
 
@@ -207,7 +207,7 @@ namespace Survivor
         // 영구 데이터
         int bankGold;
         float bestTime;
-        readonly int[] treeLv = new int[10];
+        readonly int[] treeLv = new int[9];
 
         // 입력
         bool joyActive;
@@ -221,7 +221,7 @@ namespace Survivor
         TextMesh stageInfo;
         GameObject titleScreen, treeScreen, hud, levelScreen, pauseScreen, overScreen, joyRoot;
         TextMesh titleBest, titleGold, treeGold, treeInfo;
-        readonly UIButton[] treeBtn = new UIButton[10];
+        readonly UIButton[] treeBtn = new UIButton[9];
         SpriteRenderer xpFill, hpFill;
         TextMesh timerText, killText, goldText, levelText;
         readonly UIButton[] cardBtn = new UIButton[3];
@@ -604,7 +604,7 @@ namespace Survivor
         }
 
         int TreeCost(int i) => TreeBaseCost[i] * (treeLv[i] + 1) * (treeLv[i] + 1);
-        bool TreeUnlocked(int i) => TreeRow[i] == 0 || treeLv[PrevNode(i)] > 0;
+        bool TreeUnlocked(int i) => true; // 스킬 트리는 처음부터 다 열려 있어요
 
         static int PrevNode(int i)
         {
@@ -783,7 +783,7 @@ namespace Survivor
             Box(t, Vector2.zero, new Vector2(40f, 40f), new Color(0.07f, 0.08f, 0.13f, 0.97f), 0);
             Text(t, "스킬 트리", new Vector2(0f, 6.6f), 0.8f, Hex("#ffcd75"), TextAnchor.MiddleCenter, 5);
             treeGold = Text(t, "", new Vector2(0f, 5.7f), 0.36f, Hex("#ffcd75"), TextAnchor.MiddleCenter, 5);
-            Text(t, "게임에서 모은 골드로 영구 강화해요. 위 칸을 배워야 아래 칸이 열려요.", new Vector2(0f, 5.1f), 0.22f, Hex("#94b0c2"), TextAnchor.MiddleCenter, 5);
+            Text(t, "게임에서 모은 골드로 영구 강화해요. 원하는 칸부터 배울 수 있어요.", new Vector2(0f, 5.1f), 0.22f, Hex("#94b0c2"), TextAnchor.MiddleCenter, 5);
             for (int c = 0; c < 3; c++)
             {
                 float x = -3.0f + c * 3.0f;
@@ -1000,7 +1000,7 @@ namespace Survivor
             critChance = 0.05f * treeLv[2];
             dmgTaken = 1f - 0.05f * treeLv[4];
             regen = 0.3f * treeLv[5];
-            reviveLeft = treeLv[9] > 0;
+            reviveLeft = false; // 불사조 없앰: 부활 없음
 
             Array.Clear(skillLv, 0, skillLv.Length);
             skillLv[0] = 1; // 시작 무기: 마법 화살
