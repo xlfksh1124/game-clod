@@ -673,6 +673,20 @@ namespace Survivor
             BuildGameOver();
         }
 
+        // 글씨 선명하게: 폰트 크기를 화면에 실제로 보이는 픽셀 크기에 맞춰요
+        // (큰 폰트를 작게 줄여 그리면 글자가 깨져 보여요)
+        readonly List<TextMesh> uiTexts = new List<TextMesh>();
+        readonly List<float> uiTextH = new List<float>();
+        float textPx = -1f;
+
+        void SizeText(TextMesh tm, float h)
+        {
+            float px = Screen.height / (2f * uiH);                 // UI 1칸이 화면에서 몇 픽셀인지
+            int size = Mathf.Clamp(Mathf.RoundToInt(h * px * 1.15f), 8, 200);
+            tm.fontSize = size;
+            tm.characterSize = 10f * h / size;
+        }
+
         void FitUI()
         {
             float aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
@@ -685,6 +699,12 @@ namespace Survivor
             uiRoot.localScale = Vector3.one * (viewH / (2f * uiH));
             topAnchor.localPosition = new Vector3(0f, uiH, 0f);
             bottomAnchor.localPosition = new Vector3(0f, -uiH, 0f);
+            float px = Screen.height / (2f * uiH);
+            if (Mathf.Abs(px - textPx) > 0.5f)
+            {
+                textPx = px;
+                for (int i = 0; i < uiTexts.Count; i++) if (uiTexts[i] != null) SizeText(uiTexts[i], uiTextH[i]);
+            }
         }
 
         Vector2 ScreenToUI(Vector2 s) =>
@@ -719,8 +739,9 @@ namespace Survivor
             go.transform.localPosition = new Vector3(pos.x, pos.y, 0f);
             var tm = go.AddComponent<TextMesh>();
             if (font != null) tm.font = font;
-            tm.fontSize = 48;
-            tm.characterSize = h / 4.8f;
+            SizeText(tm, h);
+            uiTexts.Add(tm);
+            uiTextH.Add(h);
             tm.anchor = anchor;
             tm.alignment = anchor == TextAnchor.MiddleLeft || anchor == TextAnchor.UpperLeft ? TextAlignment.Left
                 : anchor == TextAnchor.MiddleRight || anchor == TextAnchor.UpperRight ? TextAlignment.Right : TextAlignment.Center;
@@ -837,7 +858,7 @@ namespace Survivor
                 for (int s = 0; s < 3; s++)
                 {
                     int id = set * 3 + s;
-                    invBtn[id] = Button(t, new Vector2(-1.55f + s * 2.5f, y), new Vector2(2.4f, 0.9f), Hex("#1d2033"), "", 0.17f, () => ToggleEquip(id), 10);
+                    invBtn[id] = Button(t, new Vector2(-1.55f + s * 2.5f, y), new Vector2(2.4f, 0.9f), Hex("#1d2033"), "", 0.2f, () => ToggleEquip(id), 10);
                 }
             }
             gachaSetInfo = Text(t, "", new Vector2(0f, -2.25f), 0.22f, Hex("#ffcd75"), TextAnchor.MiddleCenter, 5);
@@ -874,7 +895,7 @@ namespace Survivor
                 var b = invBtn[id];
                 bool on = g >= 0 && equipSel[slot] == set;
                 b.bg.color = g < 0 ? Hex("#1d2033") : on ? Color.Lerp(GradeColor[g], Color.white, 0.15f) : Color.Lerp(Hex("#262b44"), GradeColor[g], 0.35f);
-                b.label.text = g < 0 ? "없음" : (on ? "장착중 " : "") + "[" + GradeName[g] + "]\n" + ItemName(set, slot, g);
+                b.label.text = g < 0 ? "없음" : (on ? "장착 · " : "") + GradeName[g] + "\n" + ItemName(set, slot, g);
                 b.label.color = g < 0 ? Hex("#566c86") : on ? Hex("#1a1c2c") : Color.white;
             }
             // 장착한 세트 정보
