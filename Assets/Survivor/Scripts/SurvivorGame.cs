@@ -797,8 +797,9 @@ namespace Survivor
                 float y = 3.0f - TreeRow[i] * 2.0f;
                 treeBtn[i] = Button(t, new Vector2(x, y), new Vector2(2.8f, 1.6f), Hex("#262b44"), "", 0.22f, () => BuyTree(i), 10);
             }
-            treeInfo = Text(t, "", new Vector2(0f, -5.4f), 0.28f, Color.white, TextAnchor.MiddleCenter, 5);
-            Button(t, new Vector2(0f, -6.7f), new Vector2(4.4f, 1.0f), Hex("#566c86"), "돌아가기", 0.42f, ShowTitle);
+            treeInfo = Text(t, "", new Vector2(0f, -4.6f), 0.28f, Color.white, TextAnchor.MiddleCenter, 5);
+            treeResetBtn = Button(t, new Vector2(-2.4f, -6.7f), new Vector2(4.2f, 1.0f), Hex("#8a2f3a"), "초기화", 0.42f, ResetTree);
+            Button(t, new Vector2(2.4f, -6.7f), new Vector2(4.2f, 1.0f), Hex("#566c86"), "돌아가기", 0.42f, ShowTitle);
         }
 
         Transform hudTop;
@@ -911,8 +912,38 @@ namespace Survivor
             SetState(State.Title);
         }
 
+        UIButton treeResetBtn;
+        bool resetArmed;
+
+        // 스킬 트리 초기화: 쓴 골드를 전부 돌려받아요 (실수 방지로 두 번 눌러야 해요)
+        void ResetTree()
+        {
+            int refund = 0;
+            for (int i = 0; i < treeLv.Length; i++)
+                for (int k = 0; k < treeLv[i]; k++) refund += TreeBaseCost[i] * (k + 1) * (k + 1);
+            if (refund == 0) { treeInfo.text = "초기화할 게 없어요"; return; }
+            if (!resetArmed)
+            {
+                resetArmed = true;
+                treeResetBtn.label.text = "정말 초기화?";
+                treeInfo.text = "한 번 더 누르면 초기화하고 " + refund + " G를 돌려받아요";
+                return;
+            }
+            resetArmed = false;
+            treeResetBtn.label.text = "초기화";
+            Array.Clear(treeLv, 0, treeLv.Length);
+            bankGold += refund;
+            SaveMeta();
+            Play(sndCoin, 0.6f);
+            RefreshTree();
+            treeInfo.text = "초기화했어요! " + refund + " G를 돌려받았어요";
+        }
+
         void ShowTree()
         {
+            resetArmed = false;
+            if (treeResetBtn != null) treeResetBtn.label.text = "초기화";
+            treeInfo.text = "";
             SetState(State.Tree);
             RefreshTree();
         }
@@ -936,6 +967,8 @@ namespace Survivor
 
         void BuyTree(int i)
         {
+            resetArmed = false;
+            treeResetBtn.label.text = "초기화";
             if (treeLv[i] >= TreeMax[i]) { treeInfo.text = TreeName[i] + "은(는) 이미 최대예요"; return; }
             if (!TreeUnlocked(i)) { treeInfo.text = "위 칸(" + TreeName[PrevNode(i)] + ")을 먼저 배워야 해요"; return; }
             int c = TreeCost(i);
