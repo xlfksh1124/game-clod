@@ -880,7 +880,7 @@ namespace Survivor
             Box(t, Vector2.zero, new Vector2(40f, 40f), new Color(0f, 0f, 0f, 0.78f), 50);
             overTitle = Text(t, "", new Vector2(0f, 4.6f), 0.95f, Color.white, TextAnchor.MiddleCenter, 55);
             overStats = Text(t, "", new Vector2(0f, 2.2f), 0.38f, Hex("#c0cbdc"), TextAnchor.MiddleCenter, 55);
-            reviveBtn = Button(t, new Vector2(0f, -0.6f), new Vector2(5.2f, 1.0f), Hex("#ff6b8b"), "불사조로 부활", 0.42f, Revive, 56);
+            reviveBtn = Button(t, new Vector2(0f, -0.6f), new Vector2(5.2f, 1.0f), Hex("#ff6b8b"), "부활하기 (레벨업 3번 + 3초 무적)", 0.34f, Revive, 56);
             Button(t, new Vector2(0f, -2.0f), new Vector2(5.2f, 1.0f), Hex("#38b764"), "다시 하기", 0.42f, StartRun, 56);
             Button(t, new Vector2(0f, -3.4f), new Vector2(5.2f, 1.0f), Hex("#566c86"), "타이틀로", 0.42f, ShowTitle, 56);
             overScreen.SetActive(false);
@@ -1033,7 +1033,7 @@ namespace Survivor
             critChance = 0.05f * treeLv[2];
             dmgTaken = 1f - 0.05f * treeLv[4];
             regen = 0.3f * treeLv[5];
-            reviveLeft = false; // 불사조 없앰: 부활 없음
+            reviveLeft = true; // 한 판에 한 번 부활할 수 있어요
 
             Array.Clear(skillLv, 0, skillLv.Length);
             skillLv[0] = 1; // 시작 무기: 마법 화살
@@ -1112,6 +1112,10 @@ namespace Survivor
             }
             Burst(player.position, 6f, Hex("#ff6b8b"));
             SetState(State.Playing);
+            ShowBanner("부활!", Hex("#ff6b8b"));
+            // 부활 보너스: 레벨업 3번 (고르는 동안은 시간이 멈춰서 무적 3초는 그대로 남아요)
+            startLevelUps += 3;
+            NextStartLevelUp();
         }
 
         // ===================== 매 프레임 =====================
