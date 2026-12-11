@@ -59,7 +59,7 @@ namespace Survivor
         }
 
         class Bullet { public Transform tr; public Vector3 dir; public float life, dmg, speed; public int pierce; public HashSet<Enemy> hit = new HashSet<Enemy>(); }
-        class Pickup { public Transform tr; public float value; public bool coin; public bool pulled; }
+        class Pickup { public Transform tr; public float value; public bool coin; public bool pulled; public bool field; }
         class Floater { public TextMesh tm; public float life, maxLife; public Vector3 vel; public Color col; }
         class Fx { public Transform tr; public float life, maxLife; public Vector3 from, to; }
         class Fireball { public Transform tr; public Vector3 start, target; public float t, dmg, radius; }
@@ -144,7 +144,7 @@ namespace Survivor
         readonly int[] skillLv = new int[SkillName.Length];
         float arrowTimer, fireTimer, boltTimer, bladeAngle;
         readonly List<Transform> blades = new List<Transform>();
-        float spawnTimer, nextBoss;
+        float spawnTimer, nextBoss, gemTimer;
         bool won;
 
         readonly List<Enemy> enemies = new List<Enemy>();
@@ -927,6 +927,7 @@ namespace Survivor
             invuln = 0f;
             arrowTimer = fireTimer = boltTimer = 0f;
             spawnTimer = 0f;
+            gemTimer = 1f;
             nextBoss = StageBoss[stage];
             SetState(State.Playing);
         }
@@ -1137,6 +1138,7 @@ namespace Survivor
             playerModel.gameObject.SetActive(!blink);
 
             SpawnEnemies(dt);
+            SpawnFieldGems(dt);
             UpdateWeapons(dt);
             UpdateEnemies(dt);
             UpdateBullets(dt);
@@ -1479,13 +1481,40 @@ namespace Survivor
         }
 
         // ---------- 보석, 골드 ----------
-        void SpawnPickup(Vector3 p, float value, bool coin)
+        // 경험치 구슬 등급: 파랑(작음) < 노랑 < 핑크(큼)
+        static readonly float[] GemXp = { 1f, 5f, 20f };
+        static readonly Color[] GemCol = { Hex("#41a6f6"), Hex("#f7e26b"), Hex("#ff6b8b") };
+        static readonly float[] GemSize = { 0.26f, 0.34f, 0.45f };
+        static int GemTier(float value) => value >= 10f ? 2 : value >= 3f ? 1 : 0;
+
+        Pickup SpawnPickup(Vector3 p, float value, bool coin)
         {
+            int tier = GemTier(value);
             var tr = coin
                 ? Prim(PrimitiveType.Cylinder, null, p + Vector3.up * 0.3f, new Vector3(0.38f, 0.04f, 0.38f), Hex("#ffcd75")).transform
-                : Prim(PrimitiveType.Cube, null, p + Vector3.up * 0.3f, Vector3.one * (value >= 10f ? 0.45f : 0.26f), value >= 10f ? Hex("#ff6b8b") : Hex("#41a6f6")).transform;
+                : Prim(PrimitiveType.Cube, null, p + Vector3.up * 0.3f, Vector3.one * GemSize[tier], GemCol[tier]).transform;
             if (coin) tr.rotation = Quaternion.Euler(90f, 0f, 0f);
-            pickups.Add(new Pickup { tr = tr, value = value, coin = coin });
+            var pk = new Pickup { tr = tr, value = value, coin = coin };
+            pickups.Add(pk);
+            return pk;
+        }
+
+        // 필드 곳곳에 경험치 구슬이 저절로 생겨요 (파랑이 흔하고, 노랑, 핑크 순으로 귀해요)
+        void SpawnFieldGems(float dt)
+        {
+            gemTimer -= dt;
+            if (gemTimer > 0f) return;
+            gemTimer = 1.2f;
+            int fieldCount = 0;
+            foreach (var g in pickups) if (g.field) fieldCount++;
+            if (fieldCount >= 45 || pickups.Count >= 340) return;
+            float r = UnityEngine.Random.value;
+            int tier = r < 0.05f ? 2 : r < 0.25f ? 1 : 0;
+            float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+            Vector3 p = player.position + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * UnityEngine.Random.Range(6f, 22f);
+            p.x = Mathf.Clamp(p.x, -ArenaHalf + 1f, ArenaHalf - 1f);
+            p.z = Mathf.Clamp(p.z, -ArenaHalf + 1f, ArenaHalf - 1f);
+            SpawnPickup(p, GemXp[tier], false).field = true;
         }
 
         void UpdatePickups(float dt)
