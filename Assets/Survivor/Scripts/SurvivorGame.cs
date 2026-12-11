@@ -67,7 +67,8 @@ namespace Survivor
         class PoisonPool { public Transform tr; public Transform bubble; public Vector3 pos; public float radius, life, maxLife, tick, dmg; }
         readonly List<Potion> potions = new List<Potion>();
         readonly List<PoisonPool> pools = new List<PoisonPool>();
-        float potionTimer, shieldCd;
+        float potionTimer, shieldCd, lastXpCost;
+        TextMesh skipLabel;
         Transform shieldFx;
 
         class UIButton
@@ -794,6 +795,8 @@ namespace Survivor
                 cardLv[i] = Text(t, "", new Vector2(3.8f, y + 0.45f), 0.3f, Hex("#ffcd75"), TextAnchor.MiddleRight, 60);
                 cardDesc[i] = Text(t, "", new Vector2(-2.3f, y - 0.35f), 0.28f, Hex("#c0cbdc"), TextAnchor.MiddleLeft, 60);
             }
+            // 보류: 고르지 않고 경험치 20% 돌려받기
+            skipLabel = Button(t, new Vector2(0f, -5.0f), new Vector2(6.4f, 1.1f), Hex("#566c86"), "보류하기 (경험치 20% 돌려받기)", 0.3f, SkipLevelUp, 56).label;
             levelScreen.SetActive(false);
         }
 
@@ -1672,6 +1675,7 @@ namespace Survivor
             if (xp >= xpNeed && state == State.Playing)
             {
                 xp -= xpNeed;
+                lastXpCost = xpNeed;
                 level++;
                 xpNeed = Mathf.Round(5f + level * 3.5f + level * level * 0.35f);
                 OpenLevelUp();
@@ -1724,6 +1728,15 @@ namespace Survivor
             }
             Play(sndLevel, 0.7f);
             SetState(State.LevelUp);
+        }
+
+        void SkipLevelUp()
+        {
+            float back = Mathf.Max(1f, Mathf.Round(lastXpCost * 0.2f));
+            SetState(State.Playing);
+            SpawnFloater(player.position + Vector3.up * 2.2f, "경험치 +" + back, Hex("#41a6f6"), 0.4f);
+            xp += back;
+            if (xp >= xpNeed) GainXp(0f);
         }
 
         void PickSkill(int card)
