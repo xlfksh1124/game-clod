@@ -56,20 +56,20 @@ namespace Survivor
             public float hp, maxHp, speed, dmg, radius, xp;
             public float contactTimer, bladeTimer, punch, hop, slow, flash, atk = 2.5f;
             public int pattern;
-            public float stun;
+            public float stun, burn, burnTick, burnDps;
             public Renderer[] rends;
             public Material[][] orig;
             public bool flashing;
             public bool boss;
         }
 
-        class Bullet { public Transform tr; public Vector3 dir; public float life, dmg, speed; public int pierce; public HashSet<Enemy> hit = new HashSet<Enemy>(); }
+        class Bullet { public Transform tr; public Vector3 dir; public float life, dmg, speed; public int pierce; public bool boom; public HashSet<Enemy> hit = new HashSet<Enemy>(); }
         class Pickup { public Transform tr; public float value; public bool coin; public bool pulled; public bool field; }
         class Floater { public TextMesh tm; public float life, maxLife; public Vector3 vel; public Color col; }
         class Fx { public Transform tr; public float life, maxLife; public Vector3 from, to; }
         class Fireball { public Transform tr; public Vector3 start, target; public float t, dmg, radius; }
         class Potion { public Transform tr; public Vector3 start, target; public float t; }
-        class PoisonPool { public Transform tr; public Transform bubble; public Vector3 pos; public float radius, life, maxLife, tick, dmg; public bool slows, bomb; public Color col; }
+        class PoisonPool { public Transform tr; public Transform bubble; public Vector3 pos; public float radius, life, maxLife, tick, dmg; public bool slows, bomb, poison; public Color col; }
         readonly List<Potion> potions = new List<Potion>();
         readonly List<PoisonPool> pools = new List<PoisonPool>();
         float potionTimer, shieldCd, lastXpCost;
@@ -624,7 +624,8 @@ namespace Survivor
             for (int i = 0; i < 3; i++) stageBest[i] = PlayerPrefs.GetFloat("DS.sbest." + i, 0f);
             stage = Mathf.Clamp(PlayerPrefs.GetInt("DS.stage", 0), 0, Mathf.Min(2, stageCleared));
             for (int i = 0; i < treeLv.Length; i++) treeLv[i] = PlayerPrefs.GetInt("DS.tree." + i, 0);
-            for (int i = 0; i < 3; i++) equip[i] = PlayerPrefs.GetInt("DS.equip." + i, -1);
+            for (int i = 0; i < owned.Length; i++) owned[i] = PlayerPrefs.GetInt("DS.own." + i, -1);
+            for (int i = 0; i < 3; i++) equipSel[i] = PlayerPrefs.GetInt("DS.eq." + i, -1);
         }
 
         void SaveMeta()
@@ -635,7 +636,8 @@ namespace Survivor
             PlayerPrefs.SetInt("DS.stage", stage);
             for (int i = 0; i < 3; i++) PlayerPrefs.SetFloat("DS.sbest." + i, stageBest[i]);
             for (int i = 0; i < treeLv.Length; i++) PlayerPrefs.SetInt("DS.tree." + i, treeLv[i]);
-            for (int i = 0; i < 3; i++) PlayerPrefs.SetInt("DS.equip." + i, equip[i]);
+            for (int i = 0; i < owned.Length; i++) PlayerPrefs.SetInt("DS.own." + i, owned[i]);
+            for (int i = 0; i < 3; i++) PlayerPrefs.SetInt("DS.eq." + i, equipSel[i]);
             PlayerPrefs.Save();
         }
 
@@ -766,48 +768,83 @@ namespace Survivor
         }
 
         // ===================== 장비 뽑기 =====================
-        // 부위: 0 무기(공격력), 1 갑옷(최대 체력), 2 반지(골드·경험치). 등급: 0 일반 ~ 4 전설
+        // 기술 세트 6개 × 부위 3개(무기·갑옷·반지) × 등급 5개(일반~전설)
+        // 무기: 그 기술 데미지, 갑옷: 그 기술 범위·크기, 반지: 그 기술 쿨타임·속도
+        // 같은 세트 2개 / 3개를 끼면 세트 효과 (그 기술을 판에서 배웠을 때만)
+        static readonly int[] SetSkill = { 0, 1, 2, 3, 9, 11 };
+        static readonly string[] SetName = { "사냥꾼", "칼날 무희", "화염술사", "폭풍 사제", "역병 의사", "검성" };
         static readonly string[] SlotName = { "무기", "갑옷", "반지" };
-        static readonly string[] SlotStat = { "공격력", "최대 체력", "골드·경험치" };
-        static readonly string[,] ItemName =
+        static readonly string[,] WeaponName =
         {
-            { "녹슨 검", "강철 검", "기사의 검", "용사의 검", "전설의 성검" },
-            { "천 갑옷", "가죽 갑옷", "사슬 갑옷", "판금 갑옷", "용비늘 갑옷" },
-            { "구리 반지", "은 반지", "금 반지", "루비 반지", "별의 반지" },
+            { "나무 활", "사냥꾼의 활", "엘프의 장궁", "바람의 석궁", "천궁 아르테미스" },
+            { "철 차크람", "쌍날 차크람", "회오리 원반", "폭풍의 고리", "무한의 윤회" },
+            { "불씨 지팡이", "화염 지팡이", "용암 홀", "불사조의 지팡이", "태양의 핵" },
+            { "구리 막대", "전격봉", "뇌운의 홀", "천둥 망치", "뇌신의 창" },
+            { "낡은 플라스크", "독 단지", "연금술사의 플라스크", "역병의 향로", "마녀의 대가마솥" },
+            { "낡은 검집", "비검", "영혼의 검집", "천검의 부적", "만검의 왕관" },
         };
+        static readonly string[] ArmorName = { "레인저의 가죽 망토", "칼날 무희의 경갑", "화염술사의 로브", "폭풍 사제의 갑주", "역병 의사의 외투", "검성의 도포" };
+        static readonly string[] RingName = { "매의 눈 반지", "회오리 반지", "불꽃 심장 반지", "뇌전 반지", "연금술사의 반지", "비검 반지" };
+        static readonly string[] Set2Desc = { "화살 +1발", "칼날 +1개", "화염구에 맞은 적이 2초 동안 불타요", "번개 +1줄기", "독 웅덩이에서 죽은 적이 작은 웅덩이를 남겨요", "검 +1자루" };
+        static readonly string[] Set3Desc = { "폭발 화살: 맞은 자리에서 작게 터져요", "칼날 회오리: 5초마다 칼날이 크게 퍼져요", "연쇄 폭발: 화염구로 잡은 적이 한 번 더 터져요", "폭풍의 눈: 8초마다 번개가 쏟아져요", "역병 확산: 독이 근처 적에게 옮아가요", "검의 비: 10초마다 하늘에서 검이 떨어져요" };
         static readonly string[] GradeName = { "일반", "고급", "희귀", "영웅", "전설" };
         static readonly Color[] GradeColor = { Hex("#c0cbdc"), Hex("#38b764"), Hex("#41a6f6"), Hex("#b55088"), Hex("#ffa02e") };
         static readonly float[] GradeChance = { 0.55f, 0.27f, 0.12f, 0.05f, 0.01f };
-        static readonly float[] GradeBonus = { 0.05f, 0.10f, 0.18f, 0.30f, 0.50f };
+        static readonly float[] WeaponBonus = { 0.10f, 0.20f, 0.35f, 0.60f, 1.00f };   // 데미지 +
+        static readonly float[] ArmorBonus = { 0.10f, 0.20f, 0.30f, 0.45f, 0.70f };    // 범위·크기 +
+        static readonly float[] RingBonus = { 0.05f, 0.10f, 0.15f, 0.22f, 0.30f };     // 쿨타임 -
         const int GachaCost = 100, GachaCost10 = 900;
-        readonly int[] equip = { -1, -1, -1 };   // 부위마다 장착한 등급 (-1 없음)
+        readonly int[] owned = new int[18];               // 장비마다 가진 가장 높은 등급 (-1 없음). 번호 = 세트*3 + 부위
+        readonly int[] equipSel = { -1, -1, -1 };          // 부위마다 장착한 세트 번호 (-1 없음)
+        readonly float[] setTimer = new float[6];
         GameObject gachaScreen;
-        TextMesh gachaGold, gachaResult;
-        readonly TextMesh[] equipText = new TextMesh[3];
-        readonly SpriteRenderer[] equipIcon = new SpriteRenderer[3];
+        TextMesh gachaGold, gachaResult, gachaSetInfo;
+        readonly UIButton[] invBtn = new UIButton[18];
 
-        float EquipBonus(int slot) => equip[slot] >= 0 ? GradeBonus[equip[slot]] : 0f;
+        static string ItemName(int set, int slot, int grade) => slot == 0 ? WeaponName[set, grade] : slot == 1 ? ArmorName[set] : RingName[set];
+        int SetOfSkill(int skill) { for (int i = 0; i < SetSkill.Length; i++) if (SetSkill[i] == skill) return i; return -1; }
+        int EquipGrade(int skill, int slot)
+        {
+            int set = SetOfSkill(skill);
+            if (set < 0 || equipSel[slot] != set) return -1;
+            return owned[set * 3 + slot];
+        }
+        float WMul(int skill) { int g = EquipGrade(skill, 0); return g >= 0 ? 1f + WeaponBonus[g] : 1f; }   // 데미지 배율
+        float AMul(int skill) { int g = EquipGrade(skill, 1); return g >= 0 ? 1f + ArmorBonus[g] : 1f; }    // 범위 배율
+        float RMul(int skill) { int g = EquipGrade(skill, 2); return g >= 0 ? 1f - RingBonus[g] : 1f; }      // 쿨타임 배율 (작을수록 빠름)
+        int SetCount(int skill)
+        {
+            int set = SetOfSkill(skill);
+            if (set < 0 || skillLv[skill] <= 0) return 0;
+            int n = 0;
+            for (int s = 0; s < 3; s++) if (equipSel[s] == set && owned[set * 3 + s] >= 0) n++;
+            return n;
+        }
 
         void BuildGacha()
         {
             gachaScreen = Group("Gacha", uiRoot).gameObject;
             var t = gachaScreen.transform;
             Box(t, Vector2.zero, new Vector2(40f, 40f), new Color(0.07f, 0.06f, 0.12f, 0.97f), 0);
-            Text(t, "장비 뽑기", new Vector2(0f, 6.6f), 0.8f, Hex("#ffcd75"), TextAnchor.MiddleCenter, 5);
-            gachaGold = Text(t, "", new Vector2(0f, 5.7f), 0.36f, Hex("#ffcd75"), TextAnchor.MiddleCenter, 5);
-            Text(t, "더 좋은 등급이 나오면 자동으로 장착해요. 겹치거나 낮은 건 골드 20%로 돌려받아요.", new Vector2(0f, 5.1f), 0.2f, Hex("#94b0c2"), TextAnchor.MiddleCenter, 5);
-            for (int i = 0; i < 3; i++)
+            Text(t, "장비", new Vector2(0f, 6.7f), 0.7f, Hex("#ffcd75"), TextAnchor.MiddleCenter, 5);
+            gachaGold = Text(t, "", new Vector2(0f, 5.95f), 0.32f, Hex("#ffcd75"), TextAnchor.MiddleCenter, 5);
+            Text(t, "칸을 누르면 장착 / 해제해요. 같은 세트를 2개, 3개 끼면 세트 효과!", new Vector2(0f, 5.4f), 0.2f, Hex("#94b0c2"), TextAnchor.MiddleCenter, 5);
+            for (int s = 0; s < 3; s++) Text(t, SlotName[s], new Vector2(-1.55f + s * 2.5f, 4.85f), 0.3f, Color.white, TextAnchor.MiddleCenter, 5);
+            for (int set = 0; set < 6; set++)
             {
-                float y = 3.9f - i * 1.5f;
-                Box(t, new Vector2(0f, y), new Vector2(8.4f, 1.3f), Hex("#262b44"), 3);
-                equipIcon[i] = Box(t, new Vector2(-3.5f, y), new Vector2(0.9f, 0.9f), Color.gray, 4);
-                Text(t, SlotName[i], new Vector2(-3.5f, y), 0.24f, Hex("#1a1c2c"), TextAnchor.MiddleCenter, 5);
-                equipText[i] = Text(t, "", new Vector2(-2.8f, y), 0.28f, Color.white, TextAnchor.MiddleLeft, 5);
+                float y = 4.15f - set * 1.0f;
+                Text(t, SetName[set], new Vector2(-4.4f, y), 0.24f, SkillColor[SetSkill[set]], TextAnchor.MiddleLeft, 5);
+                for (int s = 0; s < 3; s++)
+                {
+                    int id = set * 3 + s;
+                    invBtn[id] = Button(t, new Vector2(-1.55f + s * 2.5f, y), new Vector2(2.4f, 0.9f), Hex("#1d2033"), "", 0.17f, () => ToggleEquip(id), 10);
+                }
             }
-            gachaResult = Text(t, "", new Vector2(0f, -1.6f), 0.26f, Color.white, TextAnchor.MiddleCenter, 5);
-            Button(t, new Vector2(-2.2f, -5.4f), new Vector2(4.0f, 1.1f), Hex("#b55088"), "1회 뽑기  " + GachaCost + " G", 0.32f, () => Pull(1), 10);
-            Button(t, new Vector2(2.2f, -5.4f), new Vector2(4.0f, 1.1f), Hex("#5d275d"), "10회 뽑기  " + GachaCost10 + " G", 0.32f, () => Pull(10), 10);
-            Button(t, new Vector2(0f, -6.8f), new Vector2(4.4f, 1.0f), Hex("#566c86"), "돌아가기", 0.42f, ShowTitle);
+            gachaSetInfo = Text(t, "", new Vector2(0f, -2.25f), 0.22f, Hex("#ffcd75"), TextAnchor.MiddleCenter, 5);
+            gachaResult = Text(t, "", new Vector2(0f, -3.9f), 0.22f, Color.white, TextAnchor.MiddleCenter, 5);
+            Button(t, new Vector2(-2.2f, -5.6f), new Vector2(4.0f, 1.0f), Hex("#b55088"), "1회 뽑기  " + GachaCost + " G", 0.3f, () => Pull(1), 10);
+            Button(t, new Vector2(2.2f, -5.6f), new Vector2(4.0f, 1.0f), Hex("#5d275d"), "10회 뽑기  " + GachaCost10 + " G", 0.3f, () => Pull(10), 10);
+            Button(t, new Vector2(0f, -6.85f), new Vector2(4.4f, 0.9f), Hex("#566c86"), "돌아가기", 0.38f, ShowTitle);
             gachaScreen.SetActive(false);
         }
 
@@ -818,18 +855,37 @@ namespace Survivor
             RefreshGacha();
         }
 
+        void ToggleEquip(int id)
+        {
+            int set = id / 3, slot = id % 3;
+            if (owned[id] < 0) { gachaResult.text = "아직 없는 장비예요"; gachaResult.color = Hex("#566c86"); return; }
+            equipSel[slot] = equipSel[slot] == set ? -1 : set;
+            SaveMeta();
+            Play(sndPickup, 0.5f);
+            RefreshGacha();
+        }
+
         void RefreshGacha()
         {
             gachaGold.text = "보유 골드 " + bankGold;
-            for (int i = 0; i < 3; i++)
+            for (int id = 0; id < 18; id++)
             {
-                int g = equip[i];
-                equipIcon[i].color = g >= 0 ? GradeColor[g] : Hex("#333c57");
-                equipText[i].text = g >= 0
-                    ? "[" + GradeName[g] + "] " + ItemName[i, g] + "\n" + SlotStat[i] + " +" + Mathf.RoundToInt(GradeBonus[g] * 100f) + "%"
-                    : "비어 있어요";
-                equipText[i].color = g >= 0 ? GradeColor[g] : Hex("#566c86");
+                int set = id / 3, slot = id % 3, g = owned[id];
+                var b = invBtn[id];
+                bool on = g >= 0 && equipSel[slot] == set;
+                b.bg.color = g < 0 ? Hex("#1d2033") : on ? Color.Lerp(GradeColor[g], Color.white, 0.15f) : Color.Lerp(Hex("#262b44"), GradeColor[g], 0.35f);
+                b.label.text = g < 0 ? "없음" : (on ? "장착중 " : "") + "[" + GradeName[g] + "]\n" + ItemName(set, slot, g);
+                b.label.color = g < 0 ? Hex("#566c86") : on ? Hex("#1a1c2c") : Color.white;
             }
+            // 장착한 세트 정보
+            var sb = new System.Text.StringBuilder();
+            for (int set = 0; set < 6; set++)
+            {
+                int n = 0;
+                for (int s = 0; s < 3; s++) if (equipSel[s] == set) n++;
+                if (n >= 2) sb.Append(SetName[set] + " 세트 " + n + "/3: " + Set2Desc[set] + (n >= 3 ? "\n완성! " + Set3Desc[set] : "") + "\n");
+            }
+            gachaSetInfo.text = sb.Length > 0 ? sb.ToString().TrimEnd() : "세트 효과 없음";
         }
 
         void Pull(int times)
@@ -837,30 +893,95 @@ namespace Survivor
             int cost = times == 10 ? GachaCost10 : GachaCost * times;
             if (bankGold < cost) { gachaResult.text = "골드가 " + (cost - bankGold) + " 부족해요"; gachaResult.color = Hex("#e43b44"); Play(sndHurt, 0.3f); return; }
             bankGold -= cost;
-            var sb = new System.Text.StringBuilder();
+            var lines = new List<string>();
             int refund = 0, bestGrade = 0;
             for (int n = 0; n < times; n++)
             {
-                int slot = UnityEngine.Random.Range(0, 3);
-                float r = UnityEngine.Random.value;
+                int set = UnityEngine.Random.Range(0, 6), slot = UnityEngine.Random.Range(0, 3), id = set * 3 + slot;
+                float r = UnityEngine.Random.value, acc = 0f;
                 int grade = 0;
-                float acc = 0f;
                 for (int g = GradeChance.Length - 1; g >= 0; g--) { acc += GradeChance[g]; if (r < acc) { grade = g; break; } }
                 bestGrade = Mathf.Max(bestGrade, grade);
-                bool better = grade > equip[slot];
-                if (better) equip[slot] = grade;
-                else refund += Mathf.RoundToInt(GachaCost * 0.2f);
-                sb.Append("[" + GradeName[grade] + "] " + ItemName[slot, grade] + (better ? "  → 장착!" : "") + "\n");
+                if (grade > owned[id])
+                {
+                    bool isNew = owned[id] < 0;
+                    owned[id] = grade;
+                    if (equipSel[slot] < 0) equipSel[slot] = set;   // 빈 칸이면 바로 장착
+                    lines.Add("[" + GradeName[grade] + "] " + ItemName(set, slot, grade) + (isNew ? "  NEW!" : "  등급 업!"));
+                }
+                else
+                {
+                    refund += Mathf.RoundToInt(GachaCost * 0.2f);
+                    if (times == 1) lines.Add("[" + GradeName[grade] + "] " + ItemName(set, slot, grade) + "  (이미 있어요)");
+                }
             }
             bankGold += refund;
-            if (refund > 0) sb.Append("돌려받은 골드 " + refund + " G");
-            gachaResult.text = sb.ToString();
+            if (lines.Count > 6) { int more = lines.Count - 5; lines.RemoveRange(5, lines.Count - 5); lines.Add("…그리고 " + more + "개 더"); }
+            if (refund > 0) lines.Add("겹친 장비 → " + refund + " G 돌려받음");
+            gachaResult.text = string.Join("\n", lines);
             gachaResult.color = GradeColor[bestGrade];
             SaveMeta();
             Play(bestGrade >= 3 ? sndLevel : sndCoin, 0.7f);
             if (bestGrade >= 4) ShowBanner("전설 등장!", GradeColor[4]);
             RefreshGacha();
         }
+
+        // ---------- 세트 효과: 주기적으로 터지는 것들 ----------
+        readonly List<Enemy> burnList = new List<Enemy>();
+        void UpdateSetEffects(float dt)
+        {
+            // 화염술사 2세트: 불타는 적
+            burnList.Clear();
+            foreach (var e in enemies) if (e.burn > 0f) burnList.Add(e);
+            foreach (var e in burnList)
+            {
+                if (e.hp <= 0f) continue;
+                e.burn -= dt;
+                e.burnTick -= dt;
+                if (e.burnTick <= 0f) { e.burnTick = 0.5f; DamageEnemy(e, e.burnDps * 0.5f, Hex("#ff8a3d")); }
+            }
+            // 칼날 무희 3세트: 5초마다 칼날이 크게 퍼짐
+            if (SetCount(1) >= 3) { setTimer[1] -= dt; if (setTimer[1] <= 0f) { setTimer[1] = 5f; bladePulse = 1f; } }
+            bladePulse = Mathf.Max(0f, bladePulse - dt);
+            // 폭풍 사제 3세트: 8초마다 번개 폭풍
+            if (SetCount(3) >= 3)
+            {
+                setTimer[3] -= dt;
+                if (setTimer[3] <= 0f)
+                {
+                    setTimer[3] = 8f;
+                    var list = NearestList(14f, 20);
+                    float dmg = (18f + 9f * skillLv[3]) * WMul(3);
+                    foreach (var e in list)
+                    {
+                        var bolt = Prim(PrimitiveType.Cube, null, e.tr.position + Vector3.up * 4f, new Vector3(0.25f, 8f, 0.25f), Hex("#fff4a0")).transform;
+                        fxs.Add(new Fx { tr = bolt, life = 0.2f, maxLife = 0.2f, from = bolt.localScale, to = new Vector3(0.02f, 8f, 0.02f) });
+                        DamageEnemy(e, dmg, Hex("#ffcd75"));
+                    }
+                    if (list.Count > 0) { ShowBanner("폭풍의 눈!", Hex("#fff4a0")); Play(sndBoom, 0.6f); }
+                }
+            }
+            // 검성 3세트: 10초마다 검의 비
+            if (SetCount(5) >= 3)
+            {
+                setTimer[5] -= dt;
+                if (setTimer[5] <= 0f)
+                {
+                    setTimer[5] = 10f;
+                    var list = NearestList(10f, 12);
+                    float dmg = (14f + 6f * skillLv[11]) * 2f * WMul(11);
+                    foreach (var e in list)
+                    {
+                        var sword = Prim(PrimitiveType.Cube, null, e.tr.position + Vector3.up * 2.5f, new Vector3(0.15f, 2.2f, 0.06f), Hex("#e6f6ff")).transform;
+                        fxs.Add(new Fx { tr = sword, life = 0.3f, maxLife = 0.3f, from = sword.localScale, to = new Vector3(0.02f, 0.4f, 0.02f) });
+                        DamageEnemy(e, dmg, Hex("#9cdcff"));
+                    }
+                    if (list.Count > 0) { ShowBanner("검의 비!", Hex("#9cdcff")); Play(sndBoom, 0.5f); }
+                }
+            }
+        }
+        float bladePulse;
+
 
         void BuildStageSelect()
         {
@@ -1160,11 +1281,11 @@ namespace Survivor
             playerModel = MakeModel("Hero", player);
 
             // 영구 스킬트리 효과
-            maxHp = BaseMaxHp * (1f + 0.1f * treeLv[3]) * (1f + EquipBonus(1));
+            maxHp = BaseMaxHp * (1f + 0.1f * treeLv[3]);
             hp = maxHp;
             moveSpeed = BaseMoveSpeed * (1f + 0.05f * treeLv[6]);
             magnet = BaseMagnet + 0.5f * treeLv[7];
-            dmgMul = (1f + 0.1f * treeLv[0]) * (1f + EquipBonus(0));
+            dmgMul = 1f + 0.1f * treeLv[0];
             cdMul = 1f / (1f + 0.06f * treeLv[1]);
             critChance = 0.05f * treeLv[2];
             dmgTaken = 1f - 0.05f * treeLv[4];
@@ -1173,6 +1294,8 @@ namespace Survivor
 
             Array.Clear(skillLv, 0, skillLv.Length);
             Array.Clear(traitPick, 0, traitPick.Length);
+            Array.Clear(setTimer, 0, setTimer.Length);
+            bladePulse = 0f;
             traitPickSkill = -1;
             skillLv[0] = 1; // 시작 무기: 마법 화살
             level = 1;
@@ -1436,6 +1559,7 @@ namespace Survivor
             UpdateEnemies(dt);
             UpdateBullets(dt);
             UpdateSlashes(dt);
+            UpdateSetEffects(dt);
             if (pendingReflect)
             {
                 pendingReflect = false;
@@ -1916,12 +2040,12 @@ namespace Survivor
                 arrowTimer -= dt;
                 if (arrowTimer <= 0f)
                 {
-                    var target = Nearest(player.position, 16f);
+                    var target = Nearest(player.position, 16f * AMul(0));
                     if (target != null)
                     {
-                        arrowTimer = (Trait(0) ? 0.35f : 0.7f) * cdMul;
+                        arrowTimer = (Trait(0) ? 0.35f : 0.7f) * cdMul * RMul(0);
                         bool snipe = TraitB(0);
-                        int shots = snipe ? 1 : 1 + (lv >= 2 ? 1 : 0) + (lv >= 4 ? 1 : 0) + (lv >= 6 ? 1 : 0);
+                        int shots = (snipe ? 1 : 1 + (lv >= 2 ? 1 : 0) + (lv >= 4 ? 1 : 0) + (lv >= 6 ? 1 : 0)) + (SetCount(0) >= 2 ? 1 : 0);
                         Vector3 baseDir = target.tr.position - player.position;
                         baseDir.y = 0f;
                         baseDir.Normalize();
@@ -1930,7 +2054,7 @@ namespace Survivor
                         for (int s = 0; s < shots; s++)
                         {
                             float spread = fan ? s * 45f : (s - (shots - 1) / 2f) * 12f;
-                            FireArrow(Quaternion.Euler(0f, spread, 0f) * baseDir, (10f + 5f * lv) * (snipe ? 3f : 1f), snipe ? 5 : lv >= 5 ? 2 : lv >= 3 ? 1 : 0);
+                            FireArrow(Quaternion.Euler(0f, spread, 0f) * baseDir, (10f + 5f * lv) * (snipe ? 3f : 1f) * WMul(0), snipe ? 5 : lv >= 5 ? 2 : lv >= 3 ? 1 : 0);
                         }
                         Play(sndShoot, 0.25f);
                     }
@@ -1939,7 +2063,7 @@ namespace Survivor
 
             // 1. 회전 칼날
             lv = skillLv[1];
-            int bladeCount = Trait(1) ? 10 : lv > 0 ? Mathf.Min(lv, AttackMax - 1) + 1 : 0;
+            int bladeCount = (Trait(1) ? 10 : lv > 0 ? Mathf.Min(lv, AttackMax - 1) + 1 : 0) + (lv > 0 && SetCount(1) >= 2 ? 1 : 0);
             bool bigBlade = TraitB(1);
             while (blades.Count < bladeCount)
             {
@@ -1949,8 +2073,8 @@ namespace Survivor
             }
             if (bladeCount > 0)
             {
-                bladeAngle += dt * (2.6f + 0.2f * lv) * (Trait(1) ? 2f : 1f);
-                float radius = 2.1f + 0.15f * lv + (Trait(1) ? 0.8f : bigBlade ? 0.6f : 0f);
+                bladeAngle += dt * (2.6f + 0.2f * lv) * (Trait(1) ? 2f : 1f) / RMul(1);
+                float radius = (2.1f + 0.15f * lv + (Trait(1) ? 0.8f : bigBlade ? 0.6f : 0f)) * AMul(1) * (1f + Mathf.Sin(Mathf.Clamp01(bladePulse) * Mathf.PI) * 1.2f);
                 for (int i = 0; i < blades.Count; i++)
                 {
                     float a = bladeAngle + i * Mathf.PI * 2f / blades.Count;
@@ -1967,7 +2091,7 @@ namespace Survivor
                         if (d.magnitude < e.radius + (bigBlade ? 1.2f : 0.6f))
                         {
                             e.bladeTimer = 0.4f;
-                            DamageEnemy(e, (7f + 3f * lv) * (bigBlade ? 2f : 1f), Hex("#f4f4f4"));
+                            DamageEnemy(e, (7f + 3f * lv) * (bigBlade ? 2f : 1f) * WMul(1), Hex("#f4f4f4"));
                             if (TraitC(1)) hp = Mathf.Min(maxHp, hp + 1f);
                         }
                     }
@@ -1984,7 +2108,7 @@ namespace Survivor
                     var target = Nearest(player.position, 10f);
                     if (target != null)
                     {
-                        fireTimer = Mathf.Max(0.9f, 3.2f - 0.28f * lv) * cdMul;
+                        fireTimer = Mathf.Max(0.9f, 3.2f - 0.28f * lv) * cdMul * RMul(2);
                         int balls = Trait(2) ? 3 : 1;
                         bool bigBoom = TraitB(2);
                         var fbTargets = NearestList(10f, balls);
@@ -1992,7 +2116,7 @@ namespace Survivor
                         {
                             var tgt = fbTargets.Count > 0 ? fbTargets[fb % fbTargets.Count] : target;
                             var ball = Prim(PrimitiveType.Sphere, null, player.position + Vector3.up, Vector3.one * 0.5f, Hex("#ef7d57")).transform;
-                            fireballs.Add(new Fireball { tr = ball, start = player.position + Vector3.up, target = tgt.tr.position, dmg = (22f + 10f * lv) * (bigBoom ? 1.5f : 1f), radius = (1.9f + 0.3f * lv) * (bigBoom ? 2f : 1f) });
+                            fireballs.Add(new Fireball { tr = ball, start = player.position + Vector3.up, target = tgt.tr.position, dmg = (22f + 10f * lv) * (bigBoom ? 1.5f : 1f) * WMul(2), radius = (1.9f + 0.3f * lv) * (bigBoom ? 2f : 1f) * AMul(2) });
                         }
                     }
                 }
@@ -2005,10 +2129,10 @@ namespace Survivor
                 boltTimer -= dt;
                 if (boltTimer <= 0f && enemies.Count > 0)
                 {
-                    boltTimer = Mathf.Max(0.8f, 2.4f - 0.18f * lv) * cdMul;
-                    int strikes = Trait(3) ? 12 : lv;
+                    boltTimer = Mathf.Max(0.8f, 2.4f - 0.18f * lv) * cdMul * RMul(3);
+                    int strikes = (Trait(3) ? 12 : lv) + (SetCount(3) >= 2 ? 1 : 0);
                     bool thunder = TraitB(3);
-                    var boltTargets = NearestList(11f, strikes);   // 가까운 적부터
+                    var boltTargets = NearestList(11f * AMul(3), strikes);   // 가까운 적부터
                     for (int s = 0; s < strikes && boltTargets.Count > 0; s++)
                     {
                         var e = boltTargets[s % boltTargets.Count];
@@ -2017,7 +2141,7 @@ namespace Survivor
                         fxs.Add(new Fx { tr = bolt, life = 0.18f, maxLife = 0.18f, from = bolt.localScale, to = new Vector3(0.02f, 8f, 0.02f) });
                         if (thunder) e.stun = 1f;
                         Vector3 hitPos = e.tr.position;
-                        float boltDmg = (18f + 9f * lv) * (thunder ? 1.5f : 1f);
+                        float boltDmg = (18f + 9f * lv) * (thunder ? 1.5f : 1f) * WMul(3);
                         DamageEnemy(e, boltDmg, Hex("#ffcd75"));
                         if (TraitC(3))
                         {
@@ -2053,7 +2177,7 @@ namespace Survivor
                 if (potionTimer <= 0f)
                 {
                     // 쿨타임마다 캐릭터 주변 무작위 위치로 던져요
-                    potionTimer = Mathf.Max(1.5f, 4.2f - 0.3f * lv) * cdMul;
+                    potionTimer = Mathf.Max(1.5f, 4.2f - 0.3f * lv) * cdMul * RMul(9);
                     int count = 1; // 포션은 항상 1개 (레벨업하면 웅덩이가 커져요)
                     for (int c = 0; c < count; c++)
                     {
@@ -2076,9 +2200,9 @@ namespace Survivor
                 pt.tr.Rotate(400f * dt, 0f, 250f * dt);
                 if (pt.t < 1f) continue;
                 int plv = Mathf.Max(1, skillLv[9]);
-                float rad = (1.6f + 0.2f * plv) * (TraitB(9) ? 2f : 1f);
-                float life = (3f + 0.4f * plv) * (TraitB(9) ? 2f : 1f);
-                SpawnPool(pt.target, rad, life, (4f + 2.5f * plv) * (Trait(9) ? 2f : 1f), Hex("#5aa83a"), Hex("#a8f060"), Trait(9), TraitC(9));
+                float rad = (1.6f + 0.2f * plv) * (TraitB(9) ? 2f : 1f) * AMul(9);
+                float life = (3f + 0.4f * plv) * (TraitB(9) ? 2f : 1f) * AMul(9);
+                SpawnPool(pt.target, rad, life, (4f + 2.5f * plv) * (Trait(9) ? 2f : 1f) * WMul(9), Hex("#5aa83a"), Hex("#a8f060"), Trait(9), TraitC(9));
                 Burst(pt.target + Vector3.up * 0.3f, 1.2f, Hex("#8fdc4a"));
                 Destroy(pt.tr.gameObject);
                 potions.RemoveAt(i);
@@ -2094,13 +2218,28 @@ namespace Survivor
                 if (pl.tick <= 0f)
                 {
                     pl.tick = 0.5f;
-                    for (int j = enemies.Count - 1; j >= 0; j--)
+                    var inPool = new List<Enemy>();
+                    foreach (var e in enemies)
                     {
-                        var e = enemies[j];
                         Vector3 d = e.tr.position - pl.pos;
                         d.y = 0f;
-                        if (d.magnitude < pl.radius + e.radius * 0.5f) { if (pl.slows) e.slow = 0.6f; DamageEnemy(e, pl.dmg, pl.col); }
+                        if (d.magnitude < pl.radius + e.radius * 0.5f) inPool.Add(e);
                     }
+                    var spread = new List<Enemy>();
+                    var deaths = new List<Vector3>();
+                    foreach (var e in inPool)
+                    {
+                        if (e.hp <= 0f) continue;
+                        if (pl.slows) e.slow = 0.6f;
+                        Vector3 at = e.tr.position;
+                        DamageEnemy(e, pl.dmg, pl.col);
+                        if (pl.poison && SetCount(4) >= 2 && e.hp <= 0f && deaths.Count < 3) deaths.Add(at);   // 역병 의사 2세트: 작은 웅덩이
+                        if (pl.poison && SetCount(4) >= 3)                                                     // 역병 의사 3세트: 근처로 옮아가요
+                            foreach (var en in enemies)
+                                if (en.hp > 0f && !inPool.Contains(en) && !spread.Contains(en) && (en.tr.position - at).sqrMagnitude < 6.25f) { spread.Add(en); if (spread.Count >= 8) break; }
+                    }
+                    foreach (var en in spread) DamageEnemy(en, pl.dmg * 0.6f, pl.col);
+                    foreach (var at in deaths) if (pools.Count < 40) SpawnPool(at, 0.9f, 2f, pl.dmg * 0.5f, Hex("#5aa83a"), Hex("#a8f060"), false, false);
                 }
                 if (pl.life <= 0f)
                 {
@@ -2134,12 +2273,28 @@ namespace Survivor
                 Burst(f.target + Vector3.up * 0.3f, f.radius, Hex("#ef7d57"));
                 Play(sndBoom, 0.4f);
                 if (TraitC(2)) SpawnPool(f.target, f.radius * 0.8f, 3f, f.dmg * 0.15f, Hex("#c0402a"), Hex("#ffb060"), false, false);
-                for (int j = enemies.Count - 1; j >= 0; j--)
+                var fbHits = new List<Enemy>();
+                foreach (var e in enemies)
                 {
-                    var e = enemies[j];
                     Vector3 d = e.tr.position - f.target;
                     d.y = 0f;
-                    if (d.magnitude < f.radius + e.radius) DamageEnemy(e, f.dmg, Hex("#ef7d57"));
+                    if (d.magnitude < f.radius + e.radius) fbHits.Add(e);
+                }
+                var chainBooms = new List<Vector3>();
+                foreach (var e in fbHits)
+                {
+                    if (e.hp <= 0f) continue;
+                    Vector3 at = e.tr.position;
+                    DamageEnemy(e, f.dmg, Hex("#ef7d57"));
+                    if (SetCount(2) >= 2 && e.hp > 0f) { e.burn = 2f; e.burnDps = f.dmg * 0.25f; }    // 화염술사 2세트: 불타요
+                    if (SetCount(2) >= 3 && e.hp <= 0f && chainBooms.Count < 6) chainBooms.Add(at);    // 화염술사 3세트: 연쇄 폭발
+                }
+                foreach (var at in chainBooms)
+                {
+                    Burst(at + Vector3.up * 0.3f, 1.8f, Hex("#ff8a3d"));
+                    var around = new List<Enemy>();
+                    foreach (var en in enemies) { Vector3 dd = en.tr.position - at; dd.y = 0f; if (en.hp > 0f && dd.magnitude < 1.8f + en.radius) around.Add(en); }
+                    foreach (var en in around) DamageEnemy(en, f.dmg * 0.5f, Hex("#ff8a3d"));
                 }
                 Destroy(f.tr.gameObject);
                 fireballs.RemoveAt(i);
@@ -2152,13 +2307,13 @@ namespace Survivor
             puddle.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
             var bub = Prim(PrimitiveType.Cylinder, puddle, new Vector3(0f, 0.6f, 0f), new Vector3(0.7f, 1f, 0.7f), inner).transform;
             bub.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
-            pools.Add(new PoisonPool { tr = puddle, bubble = bub, pos = pos, radius = rad, life = life, maxLife = life, tick = 0f, dmg = dmg, slows = slows, bomb = bomb, col = inner });
+            pools.Add(new PoisonPool { tr = puddle, bubble = bub, pos = pos, radius = rad, life = life, maxLife = life, tick = 0f, dmg = dmg, slows = slows, bomb = bomb, col = inner, poison = inner == Hex("#a8f060") });
         }
 
         void UpdateSwords(float dt, int lv)
         {
             bool giant = TraitB(11);
-            int want = Trait(11) ? 9 : giant ? 3 : SwordCount(lv);
+            int want = (Trait(11) ? 9 : giant ? 3 : SwordCount(lv)) + (lv > 0 && SetCount(5) >= 2 ? 1 : 0);
             while (swords.Count > want)
             {
                 var last = swords[swords.Count - 1];
@@ -2177,8 +2332,8 @@ namespace Survivor
             }
             if (want == 0) return;
             bool trait = Trait(11);
-            float speed = (11f + 2f * lv) * (trait ? 1.6f : 1f);
-            float dmg = (14f + 6f * lv) * (giant ? 3f : 1f);
+            float speed = (11f + 2f * lv) * (trait ? 1.6f : 1f) / RMul(11);
+            float dmg = (14f + 6f * lv) * (giant ? 3f : 1f) * WMul(11);
             for (int i = 0; i < swords.Count; i++)
             {
                 var sw = swords[i];
@@ -2195,7 +2350,7 @@ namespace Survivor
                     {
                         // 가까운 적부터, 다른 검이 노리는 적은 되도록 피해요
                         // 검마다 서로 다른 적을 노려요: 다른 검이 쫓고 있는 적은 건너뛰고, 남은 적이 없으면 잠깐 기다려요
-                        var list = NearestList(11f, 64);
+                        var list = NearestList(11f * AMul(11), 64);
                         Enemy pick = null;
                         foreach (var cand in list)
                         {
@@ -2258,7 +2413,7 @@ namespace Survivor
                     Vector3 to = home - sw.tr.position;
                     sw.tr.position += to.normalized * Mathf.Min(to.magnitude, speed * 1.4f * dt);
                     if (to.sqrMagnitude > 0.01f) sw.tr.rotation = Quaternion.LookRotation(to);
-                    if (to.magnitude < 0.6f) { sw.mode = 0; sw.wait = trait ? 0.1f : Mathf.Max(0.2f, 0.7f - 0.07f * lv); }
+                    if (to.magnitude < 0.6f) { sw.mode = 0; sw.wait = (trait ? 0.1f : Mathf.Max(0.2f, 0.7f - 0.07f * lv)) * RMul(11); }
                 }
             }
         }
@@ -2314,7 +2469,8 @@ namespace Survivor
         {
             var tr = Prim(PrimitiveType.Capsule, null, player.position + Vector3.up * 0.9f + dir * 0.6f, new Vector3(0.18f, 0.35f, 0.18f), Hex("#73eff7")).transform;
             tr.rotation = Quaternion.LookRotation(dir) * Quaternion.Euler(90f, 0f, 0f);
-            bullets.Add(new Bullet { tr = tr, dir = dir, life = 1.3f, dmg = dmg, speed = 15f, pierce = pierce });
+            tr.localScale = new Vector3(0.18f, 0.35f, 0.18f) * Mathf.Sqrt(AMul(0));
+            bullets.Add(new Bullet { tr = tr, dir = dir, life = 1.3f * AMul(0), dmg = dmg, speed = 15f, pierce = pierce, boom = SetCount(0) >= 3 });
         }
 
         void UpdateBullets(float dt)
@@ -2329,6 +2485,7 @@ namespace Survivor
                 {
                     for (int j = enemies.Count - 1; j >= 0; j--)
                     {
+                        if (j >= enemies.Count) continue;   // 폭발 화살로 여러 마리가 한꺼번에 죽었을 때
                         var e = enemies[j];
                         if (b.hit.Contains(e)) continue;
                         Vector3 d = e.tr.position - b.tr.position;
@@ -2336,7 +2493,16 @@ namespace Survivor
                         if (d.magnitude < e.radius + 0.25f)
                         {
                             b.hit.Add(e);
+                            Vector3 hitAt = e.tr.position;
                             DamageEnemy(e, b.dmg, Hex("#73eff7"));
+                            if (b.boom)
+                            {
+                                // 사냥꾼 3세트: 폭발 화살
+                                Burst(hitAt + Vector3.up * 0.5f, 1.6f, Hex("#73eff7"));
+                                var near = new List<Enemy>();
+                                foreach (var en in enemies) { Vector3 dd = en.tr.position - hitAt; dd.y = 0f; if (en != e && en.hp > 0f && dd.magnitude < 1.6f + en.radius) near.Add(en); }
+                                foreach (var en in near) DamageEnemy(en, b.dmg * 0.5f, Hex("#73eff7"));
+                            }
                             if (b.pierce-- <= 0) { dead = true; break; }
                         }
                     }
@@ -2403,7 +2569,7 @@ namespace Survivor
                 {
                     if (g.coin)
                     {
-                        float gain = g.value * (1f + runTime / 120f) * (1f + 0.15f * treeLv[8] + EquipBonus(2)) * StageGold[stage];
+                        float gain = g.value * (1f + runTime / 120f) * (1f + 0.15f * treeLv[8]) * StageGold[stage];
                         runGold += gain;
                         Play(sndCoin, 0.3f);
                     }
@@ -2420,7 +2586,7 @@ namespace Survivor
 
         void GainXp(float v)
         {
-            xp += v * (1f + 0.1f * treeLv[9] + EquipBonus(2));   // 스킬 트리: 지혜
+            xp += v * (1f + 0.1f * treeLv[9]);   // 스킬 트리: 지혜
             if (xp >= xpNeed && state == State.Playing)
             {
                 xp -= xpNeed;
